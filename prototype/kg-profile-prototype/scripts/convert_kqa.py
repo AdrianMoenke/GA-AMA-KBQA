@@ -60,8 +60,9 @@ def stmt(out, s, p, o, q):
 
 
 def main(src, dst):
-    d = json.load(open(src))
-    with open(dst, "w") as out:
+    d = json.load(open(src, encoding="utf-8"))
+    # newline="\n": N-Triples lines must end in LF, also on Windows
+    with open(dst, "w", encoding="utf-8", newline="\n") as out:
         for cid, c in d["concepts"].items():
             s = iri(EX + san(cid))
             out.write(f"{s} <{RDFS}label> {lit(c.get('name'))} .\n")

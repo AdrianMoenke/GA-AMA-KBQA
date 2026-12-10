@@ -12,12 +12,17 @@ import sys
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 import lexicon  # noqa: E402
 
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 out_dir, kb_path, val_path = sys.argv[1:4]
-raw = json.load(open(f"{out_dir}/raw.json"))
-prof = json.load(open(f"{out_dir}/profile.json"))
+raw = load(f"{out_dir}/raw.json")
+prof = load(f"{out_dir}/profile.json")
 roles = prof["predicate_roles"]
-kb = json.load(open(kb_path))
-val = json.load(open(val_path))
+kb = load(kb_path)
+val = load(val_path)
 
 ROLE_OK = {"Relation", "Attribute", "Qualifier"}
 LEX = lexicon.build(list(roles))

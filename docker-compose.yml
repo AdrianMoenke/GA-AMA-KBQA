@@ -19,8 +19,22 @@ services:
       - ./db/datasets/kqapro:/usr/share/proj
       # 3. SciQA/ORKG dataset mount
       - ./db/datasets/SciQA:/usr/share/proj/sciqa
+      # 4. All datasets, for loading further KGs (ld_dir('/usr/share/datasets/<kg>', ...))
+      - ./db/datasets:/usr/share/datasets
     environment:
       - DBA_PASSWORD=kit_ama_kbqa
+      # virtuoso.ini overrides (VIRT_<Section>_<Key>). The image applies them only when it
+      # creates /database/virtuoso.ini. On an existing volume (data is kept):
+      #   docker exec virtuoso_ama_kbqa rm /database/virtuoso.ini && docker compose restart virtuoso
+      # Buffers: ~2.8 GB page cache (Virtuoso's sizing for ~4 GB free RAM); the
+      # default of 10000 buffers (~80 MB) makes profiling scans disk-bound.
+      - VIRT_Parameters_NumberOfBuffers=340000
+      - VIRT_Parameters_MaxDirtyBuffers=250000
+      - VIRT_Parameters_DirsAllowed=., ../vad, /usr/share/proj, /usr/share/datasets
+      # Profiling queries return tens of thousands of rows; the endpoint must not
+      # cut them off. Clients pass their own per-query timeout (ms).
+      - VIRT_SPARQL_ResultSetMaxRows=1000000
+      - VIRT_SPARQL_MaxQueryExecutionTime=900
       - SPARQL_UPDATE=true
 
   qdrant:

@@ -1,0 +1,14 @@
+n=1000 (questions 3000-3999, seed 42) in 42s: {'ok': 997, 'wrong': 2, 'timeout': 1} accuracy=99.7%
+  QueryRelation            n= 137 ok=100%  {'ok': 137}
+  Count                    n= 133 ok=98%  {'ok': 131, 'wrong': 1, 'timeout': 1}
+  QueryAttr                n= 124 ok=100%  {'ok': 124}
+  SelectBetween            n= 124 ok=100%  {'ok': 124}
+  What                     n= 120 ok=100%  {'ok': 120}
+  QueryAttrQualifier       n=  98 ok=99%  {'ok': 97, 'wrong': 1}
+  QueryRelationQualifier   n=  83 ok=100%  {'ok': 83}
+  VerifyStr                n=  65 ok=100%  {'ok': 65}
+  SelectAmong              n=  56 ok=100%  {'ok': 56}
+  VerifyYear               n=  34 ok=100%  {'ok': 34}
+  VerifyNum                n=  25 ok=100%  {'ok': 25}
+  VerifyDate               n=   1 ok=100%  {'ok': 1}
+query time median 0.026s, p95 0.146s, max 26.127s

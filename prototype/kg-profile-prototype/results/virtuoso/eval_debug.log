@@ -1,0 +1,14 @@
+n=40 (questions 0-39, seed 42) in 1s: {'ok': 40} accuracy=100.0%
+  QueryRelation            n=  10 ok=100%  {'ok': 10}
+  SelectAmong              n=   5 ok=100%  {'ok': 5}
+  VerifyStr                n=   4 ok=100%  {'ok': 4}
+  What                     n=   4 ok=100%  {'ok': 4}
+  QueryAttr                n=   4 ok=100%  {'ok': 4}
+  VerifyYear               n=   3 ok=100%  {'ok': 3}
+  QueryAttrQualifier       n=   3 ok=100%  {'ok': 3}
+  SelectBetween            n=   3 ok=100%  {'ok': 3}
+  QueryRelationQualifier   n=   1 ok=100%  {'ok': 1}
+  Count                    n=   1 ok=100%  {'ok': 1}
+  VerifyNum                n=   1 ok=100%  {'ok': 1}
+  VerifyDate               n=   1 ok=100%  {'ok': 1}
+query time median 0.036s, p95 0.148s, max 0.197s

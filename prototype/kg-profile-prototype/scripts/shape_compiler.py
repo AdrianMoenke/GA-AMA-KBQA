@@ -5,21 +5,21 @@ No KG-specific code: predicates are resolved by (role, surface name), access
 patterns (value nodes, reification, class hierarchy, datatypes) come from
 profile.json / raw.json produced by kgprofile.py.
 
-Usage: python shape_compiler.py <store> <profile_dir> <val.json> <n> [seed]
+Library module; the evaluation entry point is run_eval.py.
 """
 from __future__ import annotations
 
 import collections
 import itertools
 import json
-import multiprocessing as mp
-import random
+import os
 import re
 import sys
 import time
 
-sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lexicon  # noqa: E402
+from sparql_endpoint import QueryTimeout, SparqlEndpoint, SparqlError  # noqa: E402
 
 XSD = "http://www.w3.org/2001/XMLSchema#"
 NUMERIC_KINDS = ("V|", "L|" + XSD + "decimal", "L|" + XSD + "integer", "L|" + XSD + "double")
@@ -31,8 +31,10 @@ def lex(iri):
 
 class Schema:
     def __init__(self, prof_dir):
-        prof = json.load(open(f"{prof_dir}/profile.json"))
-        raw = json.load(open(f"{prof_dir}/raw.json"))
+        with open(f"{prof_dir}/profile.json", encoding="utf-8") as f:
+            prof = json.load(f)
+        with open(f"{prof_dir}/raw.json", encoding="utf-8") as f:
+            raw = json.load(f)
         self.T = prof["type_pred"]
         self.L = prof["label_pred"]
         self.H = prof["hierarchy"]
@@ -115,7 +117,11 @@ class Compiler:
         conds = []
         if mode == "year":
             if any(k.endswith("#gYear") for k in kinds):
-                conds.append(f"(DATATYPE({v}) = xsd:gYear && xsd:integer(STR({v})) {op} {int(value)})")
+                # The cast must not fail on the xsd:date values of the other branch: Virtuoso
+                # evaluates both sides of && and aborts the query on a cast error (SR341)
+                # instead of treating it as false. The year is read from the lexical form.
+                year = f'xsd:integer(REPLACE(STR({v}), "^(-?[0-9]+).*$", "$1"))'
+                conds.append(f"(DATATYPE({v}) = xsd:gYear && {year} {op} {int(value)})")
             if any(k.endswith("#date") for k in kinds):
                 conds.append(f"(DATATYPE({v}) = xsd:date && YEAR({v}) {op} {int(value)})")
         if mode == "date":
@@ -290,94 +296,57 @@ def fmt_num(x):
 
 
 def norm(ans):
-    a = ans.strip().lower()
+    # whitespace-insensitive: some labels contain no-break spaces (U+00A0) where gold has ' '
+    a = " ".join(ans.split()).lower()
     m = re.fullmatch(r"(-?\d+(?:\.\d+)?(?:e-?\d+)?)( .*)?", a)
     if m:
         return fmt_num(m.group(1)) + (m.group(2) or "")
     return a
 
 
-# ---------------------------------------------------------------- evaluation
-STORE = None
-SC = None
-UNITS = None
+# ---------------------------------------------------------------- execution
+def load_units(ep: SparqlEndpoint, sc: Schema) -> dict:
+    """Unit IRIs by surface name, for numeric filters that name a unit."""
+    if not sc.unit_path:
+        return {}
+    rows = ep.select(f"SELECT DISTINCT ?u WHERE {{ ?n <{sc.unit_path}> ?u }}")
+    return {lex(r["u"][1]): r["u"][1] for r in rows}
 
 
-def init(store_path, prof_dir, units):
-    global STORE, SC, UNITS
-    import pyoxigraph as ox
-    STORE = ox.Store.read_only(store_path)
-    SC = Schema(prof_dir)
-    UNITS = units
-
-
-def run_one(q):
+def run_one(ep: SparqlEndpoint, sc: Schema, units: dict, q: dict, timeout_s: float = 15) -> dict:
+    """Compile one gold program, run it on the endpoint, compare with the gold answer."""
     prog = q["program"]
-    comp = Compiler(SC, UNITS)
+    fn = prog[-1]["function"]
+    comp = Compiler(sc, units)
     try:
         sparql, kind = comp.compile(prog)
     except (NotImplementedError, KeyError) as e:
-        return {"status": "not_compiled", "why": str(e)[:80], "fn": prog[-1]["function"]}
+        return {"status": "not_compiled", "why": str(e)[:80], "fn": fn}
     full = "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n" + sparql
     t = time.time()
     try:
-        res = STORE.query(full)
-    except Exception as e:
-        return {"status": "error", "why": str(e)[:120], "fn": prog[-1]["function"], "sparql": full}
-    if kind == "ask":
-        preds = ["yes" if bool(res) else "no"]
-    else:
-        preds = []
-        for sol in res:
-            a = sol["ans"]
-            if a is None:
-                continue
-            val = a.value
-            if kind == "relation":
-                val = SC.lex.get(val, lex(val))
-            elif kind == "values":
-                unit = sol["unit"] if "unit" in [v.value for v in res.variables] else None
-                if getattr(a, "datatype", None) is not None and a.datatype.value.endswith("decimal"):
-                    val = fmt_num(val)
-                if unit is not None and lex(unit.value) != "1":
-                    val = f"{val} {lex(unit.value)}"
-            preds.append(val)
+        if kind == "ask":
+            preds = ["yes" if ep.ask(full, timeout_s=timeout_s) else "no"]
+        else:
+            preds = []
+            for row in ep.select(full, timeout_s=timeout_s):
+                a = row.get("ans")
+                if a is None:
+                    continue
+                val = a[1]
+                if kind == "relation":
+                    val = sc.lex.get(val, lex(val))
+                elif kind == "values":
+                    if a[0] == "L" and a[2].endswith("decimal"):
+                        val = fmt_num(val)
+                    unit = row.get("unit")
+                    if unit is not None and lex(unit[1]) != "1":
+                        val = f"{val} {lex(unit[1])}"
+                preds.append(val)
+    except QueryTimeout as e:
+        return {"status": "timeout", "why": str(e)[:120], "fn": fn, "secs": round(time.time() - t, 3), "sparql": full}
+    except SparqlError as e:
+        return {"status": "error", "why": str(e)[:300], "fn": fn, "sparql": full}
     ok = norm(q["answer"]) in {norm(p) for p in preds}
-    return {"status": "ok" if ok else "wrong", "fn": prog[-1]["function"], "n_pred": len(preds),
+    return {"status": "ok" if ok else "wrong", "fn": fn, "n_pred": len(preds),
             "secs": round(time.time() - t, 3), "pred": preds[:3], "gold": q["answer"], "sparql": full}
-
-
-def main(store_path, prof_dir, val_path, n, seed=42):
-    import pyoxigraph as ox
-    st = ox.Store.read_only(store_path)
-    sc = Schema(prof_dir)
-    units = {lex(s["u"].value): s["u"].value for s in st.query(
-        f"SELECT DISTINCT ?u WHERE {{ ?n <{sc.unit_path}> ?u }}")}
-    del st
-    val = json.load(open(val_path))
-    random.Random(seed).shuffle(val)
-    sample = val[:n]
-    res = []
-    with mp.Pool(2, initializer=init, initargs=(store_path, prof_dir, units)) as pool:
-        futs = [pool.apply_async(run_one, (q,)) for q in sample]
-        for q, f in zip(sample, futs):
-            try:
-                res.append(f.get(timeout=30))
-            except mp.TimeoutError:
-                res.append({"status": "timeout", "fn": q["program"][-1]["function"]})
-    c = collections.Counter(r["status"] for r in res)
-    print("overall:", dict(c), f"accuracy={c['ok'] / len(res):.1%}")
-    by = collections.defaultdict(collections.Counter)
-    for r in res:
-        by[r["fn"]][r["status"]] += 1
-    for fn, cc in sorted(by.items(), key=lambda x: -sum(x[1].values())):
-        tot = sum(cc.values())
-        print(f"  {fn:24s} n={tot:4d} ok={cc['ok'] / tot:.0%}  {dict(cc)}")
-    secs = sorted(r["secs"] for r in res if "secs" in r)
-    if secs:
-        print(f"query time median {secs[len(secs) // 2]}s, p95 {secs[int(len(secs) * .95)]}s, max {secs[-1]}s")
-    json.dump(res, open(f"{prof_dir}/compile_eval.json", "w"), indent=1)
-
-
-if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]) if len(sys.argv) > 5 else 42)

@@ -1,21 +1,26 @@
 """KG profiler prototype: lightweight metadata -> conventions -> SHACL shapes.
 
-Everything is computed with SPARQL against an endpoint abstraction, so the same
-code runs on an embedded store (pyoxigraph) or a remote SPARQL endpoint.
+Everything is computed with SPARQL over HTTP (sparql_endpoint.py), so the same
+code runs against a local Virtuoso or any other SPARQL 1.1 endpoint.
 No KG-specific names are hard-coded; only well-known W3C/Wikidata vocabularies
 are used as *priors* for convention detection.
 
-Usage:  python kgprofile.py <store_dir> <out_dir>
-Outputs: profile.json (conventions + stats), shapes.ttl (SHACL), timings.
+Usage:  python kgprofile.py <endpoint_url> <graph_iri> <out_dir>
+        e.g. python kgprofile.py http://localhost:8890/sparql http://kqapro.org/kb out/
+Outputs: profile.json (conventions + stats), shapes.ttl (SHACL), raw.json, query_log.json.
 """
 from __future__ import annotations
 
 import collections
 import json
+import os
 import re
 import sys
 import time
 from dataclasses import dataclass, field
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sparql_endpoint import SparqlEndpoint  # noqa: E402
 
 RDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 RDFS = "http://www.w3.org/2000/01/rdf-schema#"
@@ -33,43 +38,8 @@ NUMERIC = {XSD + t for t in ("decimal", "integer", "double", "float", "int", "lo
 TEMPORAL = {XSD + t for t in ("date", "dateTime", "gYear", "gYearMonth")}
 
 
-# --------------------------------------------------------------------------- endpoint
-class Endpoint:
-    def select(self, q: str) -> list[dict]:
-        raise NotImplementedError
-
-
-class LocalStore(Endpoint):
-    def __init__(self, path):
-        import pyoxigraph as ox
-        self.ox = ox
-        self.store = ox.Store(path)
-        self.log = []
-
-    def select(self, q):
-        t = time.time()
-        res = self.store.query(q)
-        names = [var.value for var in res.variables]
-        out = []
-        for sol in res:
-            d = {}
-            for name in names:
-                term = sol[name]
-                if term is not None:
-                    d[name] = term_to_py(term)
-            out.append(d)
-        self.log.append((" ".join(q.split())[:90], round(time.time() - t, 2), len(out)))
-        return out
-
-
-def term_to_py(t):
-    k = type(t).__name__
-    if k == "NamedNode":
-        return ("I", t.value)
-    if k == "BlankNode":
-        return ("B", t.value)
-    dt = t.datatype.value if getattr(t, "datatype", None) is not None else None
-    return ("L", t.value, dt)
+# --------------------------------------------------------------------------- helpers
+Endpoint = SparqlEndpoint
 
 
 def v(cell):
@@ -78,11 +48,6 @@ def v(cell):
 
 def local_name(iri: str) -> str:
     return re.split(r"[/#]", iri.rstrip("/#"))[-1]
-
-
-def lexicalize(iri: str) -> str:
-    n = local_name(iri).replace("_", " ")
-    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", n).lower()
 
 
 # --------------------------------------------------------------------------- profile
@@ -98,8 +63,10 @@ class Profile:
 
 
 def predicate_stats(ep: Endpoint):
+    # distinct subjects come from the second query: COUNT(DISTINCT) next to BIND-computed
+    # group keys fails on Virtuoso (SR319, temp row length)
     rows = ep.select("""
-      SELECT ?p ?kind ?dt (COUNT(*) AS ?n) (COUNT(DISTINCT ?s) AS ?ns) WHERE {
+      SELECT ?p ?kind ?dt (COUNT(*) AS ?n) WHERE {
         ?s ?p ?o .
         BIND(IF(isLiteral(?o), "L", IF(isBlank(?o), "B", "I")) AS ?kind)
         BIND(IF(isLiteral(?o), DATATYPE(?o), <urn:none>) AS ?dt)
@@ -213,9 +180,9 @@ def property_shapes(ep: Endpoint, prof: Profile):
     vp = {pat["value_path"] for pat in prof.value_nodes}
     vp_values = " ".join(f"<{p}>" for p in vp) or "<urn:none>"
     out = collections.defaultdict(lambda: {"support": 0, "kinds": collections.Counter(), "max": 1})
-    # outgoing: support + object kind/datatype/value-node datatype
+    # outgoing: object kind/datatype/value-node datatype (support: next query, see SR319 note)
     for r in ep.select(f"""
-      SELECT ?c ?p ?kind (COUNT(DISTINCT ?s) AS ?sup) (COUNT(*) AS ?n) WHERE {{
+      SELECT ?c ?p ?kind (COUNT(*) AS ?n) WHERE {{
         ?s <{T}> ?c . {excl} ?s ?p ?o . FILTER(?p != <{T}>)
         OPTIONAL {{ ?o ?vp ?val . VALUES ?vp {{ {vp_values} }} FILTER isBlank(?o) }}
         BIND(IF(isLiteral(?o), CONCAT("L|", STR(DATATYPE(?o))),
@@ -283,7 +250,7 @@ def assign_roles(prof: Profile, stats, quals):
     value_internal = {p for pat in prof.value_nodes for p in pat["predicates"]}
     qual_preds = {q for d in quals.values() for q in d["qualifiers"]}
     R = prof.reification
-    for p, s in stats.items():
+    for p, s in sorted(stats.items()):
         if p == prof.type_pred:
             roles[p] = "Type"
         elif p == prof.label_pred:
@@ -315,10 +282,16 @@ def safe(iri):
     return f"{base}_{hashlib.md5(iri.encode()).hexdigest()[:6]}"
 
 
+def ranked(counter):
+    """Counter items by count, ties broken by key: output must not depend on the
+    engine's result order (same profile on Virtuoso, Oxigraph, QLever ...)."""
+    return sorted(counter.items(), key=lambda x: (-x[1], x[0]))
+
+
 def kinds_to_shacl(kinds: collections.Counter, objcls: collections.Counter | None, vnode_shape: str | None):
     total = sum(kinds.values())
     alts = []
-    for k, n in kinds.most_common():
+    for k, n in ranked(kinds):
         typ, dt = k.split("|", 1)
         share = round(n / total, 4)
         if typ == "L":
@@ -331,7 +304,7 @@ def kinds_to_shacl(kinds: collections.Counter, objcls: collections.Counter | Non
             alts.append(f"[ sh:nodeKind sh:BlankNode ; kgp:share {share} ]")
     cls = ""
     if objcls:
-        top = objcls.most_common(5)
+        top = ranked(objcls)[:5]
         cls = " ;\n      kgp:objectClasses ( " + " ".join(ttl_iri(c) for c, _ in top) + " )"
     if len(alts) == 1:
         inner = alts[0][1:-1].split(" ; kgp:share")[0].strip()
@@ -354,12 +327,12 @@ def write_shacl(path, prof, classes, pshapes, objcls, quals, min_support=1):
         if info["support"] >= min_support and c in classes:
             by_class[c].append((p, d, info))
     n_ps = 0
-    for c, props in sorted(by_class.items(), key=lambda x: -classes[x[0]]["n"]):
+    for c, props in sorted(by_class.items(), key=lambda x: (-classes[x[0]]["n"], x[0])):
         n = classes[c]["n"]
         lab = (classes[c]["label"] or "").replace('"', "'")
         lines.append(f"shape:C_{safe(c)} a sh:NodeShape ; sh:targetClass {ttl_iri(c)} ;\n"
                      f"  rdfs:label \"{lab}\" ; kgp:instanceCount {n}")
-        for p, d, info in sorted(props, key=lambda x: -x[2]["support"]):
+        for p, d, info in sorted(props, key=lambda x: (-x[2]["support"], x[0], x[1])):
             conf = round(info["support"] / n, 4)
             spath = ttl_iri(p) if d == "out" else f"[ sh:inversePath {ttl_iri(p)} ]"
             role = prof.predicate_roles.get(p, "Attribute")
@@ -377,26 +350,31 @@ def write_shacl(path, prof, classes, pshapes, objcls, quals, min_support=1):
     # statement shapes (one per reified predicate), combined with sh:xone
     stmt_names = []
     R = prof.reification
-    for p, d in quals.items():
+    for p, d in sorted(quals.items()):
         if not d["qualifiers"]:
             continue
         name = f"shape:Stmt_{safe(p)}"
         stmt_names.append(name)
         lines.append(f"{name} a sh:NodeShape ; kgp:reifies {ttl_iri(p)} ; kgp:statementCount {d['statements']} ;\n"
                      f"  sh:property [ sh:path {ttl_iri(R['predicate'])} ; sh:hasValue {ttl_iri(p)} ]")
-        for q, kinds in d["qualifiers"].items():
+        for q, kinds in sorted(d["qualifiers"].items()):
             lines.append(f" ;\n  sh:property [ sh:path {ttl_iri(q)} ; kgp:role kgp:Qualifier ; "
                          f"kgp:support {sum(kinds.values())} ;\n      {kinds_to_shacl(kinds, None, vnode_shape)} ]")
         lines.append(" .\n")
     txt = "".join(lines)
-    open(path, "w").write(txt)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(txt)
     return n_ps, len(stmt_names)
 
 
-def main(store, outdir):
-    import os
+def dump_json(obj, path, **kw):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(obj, f, ensure_ascii=False, **kw)
+
+
+def main(endpoint_url, graph, outdir):
     os.makedirs(outdir, exist_ok=True)
-    ep = LocalStore(store)
+    ep = SparqlEndpoint(endpoint_url, graph=graph)
     t0 = time.time()
     stats = predicate_stats(ep)
     prof = detect_conventions(ep, stats)
@@ -410,19 +388,21 @@ def main(store, outdir):
                   "property_shapes": n_ps, "statement_shapes": n_stmt,
                   "seconds": round(time.time() - t0, 1),
                   "roles": collections.Counter(prof.predicate_roles.values())}
-    json.dump(prof.__dict__, open(f"{outdir}/profile.json", "w"), indent=1, default=str)
+    prof.stats["endpoint"] = {"url": endpoint_url, "graph": graph}
+    dump_json(prof.__dict__, f"{outdir}/profile.json", indent=1, default=str)
     # dump raw shape stats for analysis scripts
     raw = [{"c": c, "p": p, "dir": d, "support": i["support"], "kinds": dict(i["kinds"]),
             "max": i["max"], "objcls": dict(objcls.get((c, p), {}))} for (c, p, d), i in pshapes.items()]
-    json.dump({"classes": classes, "shapes": raw,
+    raw.sort(key=lambda r: (r["c"], r["p"], r["dir"]))
+    dump_json({"classes": dict(sorted(classes.items())), "shapes": raw,
                "quals": {p: {"statements": d["statements"], "qualifiers": {q: dict(k) for q, k in d["qualifiers"].items()}}
                          for p, d in quals.items()}},
-              open(f"{outdir}/raw.json", "w"))
-    json.dump(ep.log, open(f"{outdir}/query_log.json", "w"), indent=1)
+              f"{outdir}/raw.json")
+    dump_json(ep.log, f"{outdir}/query_log.json", indent=1)
     print(json.dumps(prof.stats, default=str, indent=1))
     print(json.dumps({k: prof.__dict__[k] for k in ("type_pred", "label_pred", "hierarchy", "reification", "value_nodes")},
                      indent=1, default=str))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], sys.argv[3])
