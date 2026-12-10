@@ -1,0 +1,22 @@
+{
+ "type": "http://www.wikidata.org/prop/direct/P31",
+ "label": "http://www.w3.org/2000/01/rdf-schema#label",
+ "subclass": "http://www.wikidata.org/prop/direct/P279",
+ "type_scores": {
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type": 0,
+  "http://www.wikidata.org/prop/direct/P31": 167
+ },
+ "hierarchy": "<http://www.wikidata.org/prop/direct/P31>/<http://www.wikidata.org/prop/direct/P279>*",
+ "reification": {
+  "rdf_statement": false,
+  "wikibase": true,
+  "rdf12_reifier": false
+ },
+ "value_nodes": {
+  "rdf_value": false,
+  "wikibase_quantity": true
+ },
+ "sampled_shape": [],
+ "queries": 14,
+ "seconds": 23.8
+}

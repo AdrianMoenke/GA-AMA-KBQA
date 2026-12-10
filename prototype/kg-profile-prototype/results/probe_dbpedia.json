@@ -1,0 +1,148 @@
+{
+ "type": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+ "label": "http://www.w3.org/2000/01/rdf-schema#label",
+ "subclass": "http://www.w3.org/2000/01/rdf-schema#subClassOf",
+ "type_scores": {
+  "http://www.w3.org/1999/02/22-rdf-syntax-ns#type": 21,
+  "http://www.wikidata.org/prop/direct/P31": 0
+ },
+ "hierarchy": "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>/<http://www.w3.org/2000/01/rdf-schema#subClassOf>*",
+ "reification": {
+  "rdf_statement": false,
+  "wikibase": false,
+  "rdf12_reifier": false
+ },
+ "value_nodes": {
+  "rdf_value": true,
+  "wikibase_quantity": false
+ },
+ "sampled_shape": [
+  [
+   "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+   1.0,
+   "uri"
+  ],
+  [
+   "http://www.w3.org/2000/01/rdf-schema#label",
+   0.93,
+   "langString"
+  ],
+  [
+   "http://www.w3.org/2002/07/owl#sameAs",
+   0.88,
+   "uri"
+  ],
+  [
+   "http://purl.org/dc/terms/subject",
+   0.88,
+   "uri"
+  ],
+  [
+   "http://xmlns.com/foaf/0.1/isPrimaryTopicOf",
+   0.88,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/property/wikiPageUsesTemplate",
+   0.88,
+   "uri"
+  ],
+  [
+   "http://www.w3.org/ns/prov#wasDerivedFrom",
+   0.88,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/ontology/wikiPageWikiLink",
+   0.87,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/ontology/description",
+   0.85,
+   "langString"
+  ],
+  [
+   "http://www.w3.org/2003/01/geo/wgs84_pos#lat",
+   0.81,
+   "literal"
+  ],
+  [
+   "http://www.georss.org/georss/point",
+   0.81,
+   "literal"
+  ],
+  [
+   "http://www.w3.org/2003/01/geo/wgs84_pos#geometry",
+   0.81,
+   "literal"
+  ],
+  [
+   "http://xmlns.com/foaf/0.1/name",
+   0.81,
+   "langString"
+  ],
+  [
+   "http://www.w3.org/2003/01/geo/wgs84_pos#long",
+   0.81,
+   "literal"
+  ],
+  [
+   "http://dbpedia.org/property/subdivisionName",
+   0.79,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/property/subdivisionType",
+   0.79,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/ontology/subdivision",
+   0.79,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/property/settlementType",
+   0.78,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/property/populationAsOf",
+   0.76,
+   "literal"
+  ],
+  [
+   "http://dbpedia.org/ontology/thumbnail",
+   0.73,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/ontology/utcOffset",
+   0.73,
+   "literal"
+  ],
+  [
+   "http://dbpedia.org/property/timezone",
+   0.73,
+   "uri"
+  ],
+  [
+   "http://xmlns.com/foaf/0.1/depiction",
+   0.73,
+   "uri"
+  ],
+  [
+   "http://dbpedia.org/property/utcOffset",
+   0.72,
+   "langString"
+  ],
+  [
+   "http://dbpedia.org/ontology/timeZone",
+   0.72,
+   "uri"
+  ]
+ ],
+ "queries": 13,
+ "seconds": 1.5
+}

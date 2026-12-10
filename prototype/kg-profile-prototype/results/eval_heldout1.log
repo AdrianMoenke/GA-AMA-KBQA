@@ -1,0 +1,14 @@
+n=1000 in 234s: {'ok': 986, 'not_compiled': 4, 'timeout': 3, 'wrong': 7} accuracy=98.6%
+  QueryRelation            n= 168 ok=99%  {'ok': 167, 'not_compiled': 1}
+  SelectBetween            n= 160 ok=97%  {'ok': 155, 'wrong': 5}
+  Count                    n= 121 ok=97%  {'ok': 117, 'timeout': 3, 'wrong': 1}
+  QueryAttr                n= 118 ok=98%  {'ok': 116, 'not_compiled': 1, 'wrong': 1}
+  What                     n= 104 ok=100%  {'ok': 104}
+  QueryRelationQualifier   n=  88 ok=99%  {'ok': 87, 'not_compiled': 1}
+  QueryAttrQualifier       n=  85 ok=100%  {'ok': 85}
+  VerifyStr                n=  56 ok=98%  {'ok': 55, 'not_compiled': 1}
+  SelectAmong              n=  40 ok=100%  {'ok': 40}
+  VerifyNum                n=  30 ok=100%  {'ok': 30}
+  VerifyYear               n=  29 ok=100%  {'ok': 29}
+  VerifyDate               n=   1 ok=100%  {'ok': 1}
+query time median 0.002s, p95 1.792s, max 3.85s

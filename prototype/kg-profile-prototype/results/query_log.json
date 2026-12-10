@@ -1,0 +1,77 @@
+[
+ [
+  "SELECT ?p ?kind ?dt (COUNT(*) AS ?n) (COUNT(DISTINCT ?s) AS ?ns) WHERE { ?s ?p ?o . BIND(I",
+  5.43,
+  1303
+ ],
+ [
+  "SELECT ?p (COUNT(DISTINCT ?s) AS ?ns) WHERE { ?s ?p ?o } GROUP BY ?p",
+  0.92,
+  1274
+ ],
+ [
+  "SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE { ?s ?p ?o FILTER isIRI(?s) }",
+  1.03,
+  1
+ ],
+ [
+  "SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE { ?x <http://www.w3.org/1999/02/22-rdf-syntax-ns#t",
+  0.72,
+  1
+ ],
+ [
+  "SELECT ?cs (COUNT(*) AS ?n) WHERE { { SELECT ?b (GROUP_CONCAT(DISTINCT STR(?p); separator=",
+  6.97,
+  1
+ ],
+ [
+  "SELECT (COUNT(*) AS ?n) WHERE { ?b <http://kqapro.org/unit/unit> ?o FILTER(isBlank(?b) && ",
+  0.16,
+  1
+ ],
+ [
+  "SELECT (COUNT(*) AS ?n) WHERE { ?b <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> ?o F",
+  0.04,
+  1
+ ],
+ [
+  "SELECT ?p (COUNT(DISTINCT ?st) AS ?n) WHERE { ?st <http://www.w3.org/1999/02/22-rdf-syntax",
+  0.07,
+  424
+ ],
+ [
+  "SELECT ?p ?q ?kind (COUNT(*) AS ?n) WHERE { ?st <http://www.w3.org/1999/02/22-rdf-syntax-n",
+  2.39,
+  1695
+ ],
+ [
+  "SELECT ?c (COUNT(DISTINCT ?s) AS ?n) ?label WHERE { ?s <http://www.w3.org/1999/02/22-rdf-s",
+  1.46,
+  741
+ ],
+ [
+  "SELECT ?c ?p ?kind (COUNT(DISTINCT ?s) AS ?sup) (COUNT(*) AS ?n) WHERE { ?s <http://www.w3",
+  12.42,
+  10837
+ ],
+ [
+  "SELECT ?c ?p (COUNT(DISTINCT ?s) AS ?sup) WHERE { ?s <http://www.w3.org/1999/02/22-rdf-syn",
+  6.17,
+  10608
+ ],
+ [
+  "SELECT ?c ?p (MAX(?k) AS ?mx) WHERE { { SELECT ?s ?p (COUNT(?o) AS ?k) WHERE { ?s ?p ?o FI",
+  1.63,
+  11292
+ ],
+ [
+  "SELECT ?c ?p (COUNT(DISTINCT ?o) AS ?sup) (COUNT(*) AS ?n) WHERE { ?o <http://www.w3.org/1",
+  2.06,
+  3023
+ ],
+ [
+  "SELECT ?c ?p ?oc (COUNT(*) AS ?n) WHERE { ?s <http://www.w3.org/1999/02/22-rdf-syntax-ns#t",
+  8.16,
+  9846
+ ]
+]

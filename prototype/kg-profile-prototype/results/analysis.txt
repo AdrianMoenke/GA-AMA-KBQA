@@ -1,0 +1,15 @@
+1) attribute predicates: 629 | mixed storage: 16 | literal-vs-valuenode: 0 | date-vs-gYear: 16
+   per (class, attribute) property shapes: 5662 | mixed: 216
+   e.g. inception {'L|http://www.w3.org/2001/XMLSchema#date': 2091, 'L|http://www.w3.org/2001/XMLSchema#gYear': 3112}
+   e.g. publication date {'L|http://www.w3.org/2001/XMLSchema#gYear': 314, 'L|http://www.w3.org/2001/XMLSchema#date': 5549}
+   e.g. dissolved, abolished or demolished {'L|http://www.w3.org/2001/XMLSchema#date': 166, 'L|http://www.w3.org/2001/XMLSchema#gYear': 125}
+
+2) surface names: 1099 | names in >1 role (global): 168
+   (class, name) pairs: 37272 | ambiguous within class (any roles): 2441 | relation-vs-attribute within class: 0
+
+3) val questions: 11797 | with >=1 class-conditioned attribute item: 3170
+   support>=1   confidence>=0.0 : questions fully covered 99.5% | class-conditioned attribute items covered 3151/3170 = 99.4%
+   support>=5   confidence>=0.0 : questions fully covered 96.4% | class-conditioned attribute items covered 2922/3170 = 92.2%
+   support>=1   confidence>=0.05: questions fully covered 98.2% | class-conditioned attribute items covered 3074/3170 = 97.0%
+   support>=10  confidence>=0.1 : questions fully covered 89.5% | class-conditioned attribute items covered 2627/3170 = 82.9%
+   support>=100 confidence>=0.1 : questions fully covered 70.9% | class-conditioned attribute items covered 1616/3170 = 51.0%
