@@ -35,5 +35,6 @@ st.markdown(
     "- **Chat** - Ask questions to the knowledge graph agents\n"
     "- **Batch Processing** - Run benchmarks on question sets\n"
     "- **Evaluation** - View batch run results and charts\n"
-    "- **Settings** - Configure LLM providers and parameters"
+    "- **Settings** - Configure LLM providers and parameters\n"
+    "- **KG Agnostic** - Ask any profiled KG through the D0-D3 cascade (answer, level, IR program, SPARQL, trace)"
 )
