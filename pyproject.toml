@@ -41,6 +41,11 @@ rerank = [
     "sentence-transformers>=3.0.0",
     "transformers>=4.48",  # native ModernBERT support for the default reranker
 ]
+# SHACL check of generated profiles (ama-kbqa validate-shapes):
+#   uv sync --extra shacl
+shacl = [
+    "pyshacl>=0.26",
+]
 
 [project.scripts]
 ama-kbqa = "ama_kbqa.cli:main"

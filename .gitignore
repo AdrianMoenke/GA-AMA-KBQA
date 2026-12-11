@@ -229,3 +229,7 @@ claude.md
 /batch_results
 /used_results
 /graphify-out/
+
+# KG-agnostic pipeline: generated per machine (ama-kbqa profile / index), LLM reply cache
+/db/profiles/
+/db/llm_cache.sqlite

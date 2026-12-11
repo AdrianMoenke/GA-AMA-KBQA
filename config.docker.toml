@@ -79,3 +79,30 @@ judge_model = "deepseek/deepseek-v4-flash"
 chat_model_provider = ""
 judge_temperature = 0.7
 generate_fewshot = false
+
+# ---------------------------------------------------------------------------
+# KG-agnostic pipeline (profile -> label index -> cascade D0..D3)
+# see docs/kg-agnostic/README.md
+# ---------------------------------------------------------------------------
+[cascade]
+provider = "kit"              # LLM for D2/D3: kit | openrouter | llamacpp (key from .env)
+model = ""                    # empty = the provider's chat_model
+agent_model = ""              # D3 agent model; empty = model
+accept = 1.0                  # D0/D1 answers with at least this confidence skip the LLM (1.0 = always let D2 check; D0 confidence is not calibrated yet)
+reranker = false              # D1 cross-encoder (needs: uv sync --extra rerank)
+reranker_model = "Alibaba-NLP/gte-reranker-modernbert-base"
+d3_agent = true               # last level: tool-using agent over the generic KG tools
+agent_max_steps = 15
+timeout_s = 10                # per SPARQL query of a candidate program
+cache = "db/llm_cache.sqlite" # LLM replies cached by (model, prompt, schema)
+
+# One section per KG. profile_dir is written by `ama-kbqa profile`.
+[kg.kqapro]
+profile_dir = "db/profiles/kqapro"
+endpoint = "http://virtuoso:8890/sparql"
+graph = "http://kqapro.org/kb"
+
+[kg.sciqa]
+profile_dir = "db/profiles/sciqa"
+endpoint = "http://virtuoso:8890/sparql"
+graph = "http://sciqa.org/kg"

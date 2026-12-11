@@ -131,6 +131,10 @@ def run_benchmark(
 
 def main():
     """Main CLI entrypoint."""
+    from ama_kbqa import kgcli
+    if len(sys.argv) > 1 and sys.argv[1] in kgcli.COMMANDS:
+        sys.exit(kgcli.main(sys.argv[1:]))
+
     parser = argparse.ArgumentParser(
         prog="ama-kbqa",
         description="AMA-KBQA: Knowledge Base Question Answering System",
@@ -147,6 +151,13 @@ Examples:
   ama-kbqa benchmark --subagent kqapro -n 50 --seed 123 --postprocessing llm_judge
   ama-kbqa benchmark --subagent sciqa -n 10 --seed 42 --dataset handcrafted
   ama-kbqa benchmark --subagent sciqa -n 50 --dataset auto --postprocessing simple
+
+KG-agnostic pipeline (any KG with a profile; see docs/kg-agnostic/):
+  ama-kbqa profile --endpoint http://127.0.0.1:8890/sparql --graph http://kqapro.org/kb --out db/profiles/kqapro
+  ama-kbqa index --kg kqapro
+  ama-kbqa ask-kg --kg kqapro "Who directed Antwone Fisher?"
+  ama-kbqa eval --kg kqapro --questions db/datasets/kqapro/val.json -n 100
+  ama-kbqa validate-shapes | kg-info | compile-eval | serve --kg NAME
         """
     )
 

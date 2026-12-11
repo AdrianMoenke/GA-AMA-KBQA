@@ -170,6 +170,27 @@ ATOMIC_OPERATIONS: Dict[str, AtomicOperation] = {
 }
 
 
+# How each abstract operation is realised by the typed IR of ``ama_kbqa.compiler``
+# (profile-driven KGs need no per-KG tool: the compiler derives the SPARQL).
+# ``None`` = not a program but a lookup tool of the generic server.
+IR_REALIZATION: Dict[str, Tuple[str, ...] | None] = {
+    "find_entity": None,                                   # label index: find_entities
+    "get_label": None,                                     # get_labels
+    "get_labels": None,                                    # get_labels
+    "get_summary": None,                                   # describe_entity
+    "get_relation_targets": ("Find", "Relate", "QueryName"),
+    "reverse_lookup": ("FindAll", "FilterAttr", "QueryName"),
+    "follow_path": ("Find", "Relate", "Relate", "QueryName"),
+    "compare": ("Find", "Find", "Compare"),
+    "count": ("FindAll", "FilterClass", "Count"),
+    "verify_numeric": ("Find", "QueryAttr", "Verify"),
+    "aggregate": None,                                     # run_sparql (no IR operator yet)
+    "frequent_values": None,                               # run_sparql
+    "select_extreme": ("FindAll", "FilterClass", "SelectExtreme"),
+    "run_sparql": None,
+}
+
+
 @dataclass(frozen=True)
 class CoverageReport:
     """Result of checking a KG's operation bindings against the contract."""
