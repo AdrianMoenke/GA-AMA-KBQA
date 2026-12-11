@@ -60,13 +60,34 @@ sparql = SPARQLWrapper(VIRTUOSO_ENDPOINT)
 sparql.setReturnFormat(JSON)
 
 
-def setup_collections(client: QdrantClient) -> bool:
+def _create_collection(client: QdrantClient, col_name: str) -> None:
+    client.create_collection(
+        collection_name=col_name,
+        vectors_config=models.VectorParams(size=VECTOR_DIMENSION, distance=DISTANCE_MEASURE),
+        sparse_vectors_config={
+            BM25_SPARSE_VECTOR_NAME: models.SparseVectorParams(modifier=models.Modifier.IDF)
+        },
+    )
+
+
+def setup_collections(client: QdrantClient, resume: bool = False) -> bool:
     """Creates or recreates the Qdrant collections for SciQA/ORKG.
+
+    With ``resume`` existing collections are kept (missing ones are created) and
+    only points whose URI is not stored yet are embedded and uploaded later.
 
     Returns:
         True if setup should proceed, False if user cancelled.
     """
     collections = [COLLECTION_ENTITIES, COLLECTION_RELATIONS]
+    if resume:
+        for col_name in collections:
+            if not client.collection_exists(collection_name=col_name):
+                _create_collection(client, col_name)
+                print(f"Created collection: {col_name}")
+            else:
+                print(f"Resuming collection: {col_name} ({client.get_collection(col_name).points_count} points)")
+        return True
 
     # Check if any collections exist and have data
     existing_collections = []
@@ -95,18 +116,7 @@ def setup_collections(client: QdrantClient) -> bool:
             client.delete_collection(collection_name=col_name)
             print(f"Deleted existing collection: {col_name}")
 
-        client.create_collection(
-            collection_name=col_name,
-            vectors_config=models.VectorParams(
-                size=VECTOR_DIMENSION,
-                distance=DISTANCE_MEASURE
-            ),
-            sparse_vectors_config={
-                BM25_SPARSE_VECTOR_NAME: models.SparseVectorParams(
-                    modifier=models.Modifier.IDF
-                )
-            }
-        )
+        _create_collection(client, col_name)
     print("Collections created successfully.")
     return True
 
@@ -270,6 +280,51 @@ def extract_predicates(limit: int = None) -> List[dict]:
     return predicates
 
 
+def _stored_uris(client: QdrantClient, collection: str) -> tuple[set, int]:
+    """URIs already stored in ``collection`` and the next free point id."""
+    uris, max_id, offset = set(), -1, None
+    while True:
+        pts, offset = client.scroll(collection, limit=10_000, offset=offset,
+                                    with_payload=["uri"], with_vectors=False)
+        for p in pts:
+            uris.add((p.payload or {}).get("uri"))
+            max_id = max(max_id, int(p.id))
+        if offset is None:
+            return uris, max_id + 1
+
+
+def _embed_and_upload(client: QdrantClient, collection: str, items: List[dict], payload_fn,
+                      chunk: int = 2000) -> None:
+    """Embed ``items`` (by their "name") and upload them chunk by chunk.
+
+    Items whose URI is already in the collection are skipped, and every chunk is
+    uploaded before the next one is embedded, so an interrupted run resumes where
+    it stopped (``--resume``) instead of starting over.
+    """
+    done, next_id = _stored_uris(client, collection)
+    todo = [it for it in items if it["uri"] not in done]
+    print(f"'{collection}': {len(items) - len(todo)} of {len(items)} already stored, {len(todo)} to embed")
+    for start in range(0, len(todo), chunk):
+        part = todo[start: start + chunk]
+        vectors = get_embeddings([it["name"] for it in part])
+        points = [
+            models.PointStruct(
+                id=next_id + start + j,
+                # "" addresses the unnamed default dense vector; the BM25
+                # sparse vector is inferred server-side from the name text.
+                vector={
+                    "": vectors[j],
+                    BM25_SPARSE_VECTOR_NAME: models.Document(text=it["name"], model=BM25_MODEL),
+                },
+                payload=payload_fn(it),
+            )
+            for j, it in enumerate(part)
+        ]
+        for b in range(0, len(points), 500):
+            client.upload_points(collection_name=collection, points=points[b: b + 500], wait=True)
+        print(f"  uploaded {min(start + chunk, len(todo))}/{len(todo)}")
+
+
 def process_entities(client: QdrantClient, entities: List[dict]):
     """Embed and upload entities to Qdrant."""
     if not entities:
@@ -277,46 +332,12 @@ def process_entities(client: QdrantClient, entities: List[dict]):
         return
 
     print(f"\n--- Processing {len(entities)} entities ---")
-
-    # Get names for embedding
-    names_to_embed = [e["name"] for e in entities]
-
-    # Get embeddings
-    vectors = get_embeddings(names_to_embed)
-
-    # Build points
-    points = []
-    for i, entity in enumerate(entities):
-        points.append(
-            models.PointStruct(
-                id=i,
-                # "" addresses the unnamed default dense vector; the BM25
-                # sparse vector is inferred server-side from the name text.
-                vector={
-                    "": vectors[i],
-                    BM25_SPARSE_VECTOR_NAME: models.Document(
-                        text=entity["name"], model=BM25_MODEL
-                    ),
-                },
-                payload={
-                    "uri": entity["uri"],
-                    "name": entity["name"],
-                    "node_type": entity["type"],
-                    "class_uri": entity.get("class_uri", "")
-                }
-            )
-        )
-
-    # Upload in batches
-    print(f"Uploading {len(points)} items to '{COLLECTION_ENTITIES}'...")
-    batch_size = 500
-    for i in range(0, len(points), batch_size):
-        client.upload_points(
-            collection_name=COLLECTION_ENTITIES,
-            points=points[i: i + batch_size],
-            wait=True
-        )
-
+    _embed_and_upload(client, COLLECTION_ENTITIES, entities, lambda e: {
+        "uri": e["uri"],
+        "name": e["name"],
+        "node_type": e["type"],
+        "class_uri": e.get("class_uri", ""),
+    })
 
 def process_relations(client: QdrantClient, relations: List[dict]):
     """Embed and upload relations/predicates to Qdrant."""
@@ -325,40 +346,18 @@ def process_relations(client: QdrantClient, relations: List[dict]):
         return
 
     print(f"\n--- Processing {len(relations)} relations ---")
-
-    names_to_embed = [r["name"] for r in relations]
-    vectors = get_embeddings(names_to_embed)
-
-    points = []
-    for i, rel in enumerate(relations):
-        points.append(
-            models.PointStruct(
-                id=i,
-                # "" addresses the unnamed default dense vector; the BM25
-                # sparse vector is inferred server-side from the predicate.
-                vector={
-                    "": vectors[i],
-                    BM25_SPARSE_VECTOR_NAME: models.Document(
-                        text=rel["name"], model=BM25_MODEL
-                    ),
-                },
-                payload={
-                    "uri": rel["uri"],
-                    "predicate": rel["name"],
-                    "type": "relation_schema"
-                }
-            )
-        )
-
-    print(f"Uploading {len(points)} relations to '{COLLECTION_RELATIONS}'...")
-    client.upload_points(
-        collection_name=COLLECTION_RELATIONS,
-        points=points,
-        wait=True
-    )
-
+    _embed_and_upload(client, COLLECTION_RELATIONS, relations, lambda r: {
+        "uri": r["uri"],
+        "predicate": r["name"],
+        "type": "relation_schema",
+    })
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    ap.add_argument("--resume", action="store_true",
+                    help="keep existing collections and only add resources that are not stored yet")
+    args = ap.parse_args()
     # Configuration - modify these as needed
     LIMIT = None           # Set to an integer (e.g., 1000) for testing, None for full run
     RESOURCES_ONLY = False  # Set to True to skip classes
@@ -373,7 +372,7 @@ def main():
         return
 
     # 2. Setup collections (with overwrite prompt)
-    if not setup_collections(client):
+    if not setup_collections(client, resume=args.resume):
         return
 
     # 3. Extract entities from Virtuoso

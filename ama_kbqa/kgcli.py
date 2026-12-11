@@ -182,28 +182,47 @@ def cmd_eval(a) -> int:
         R = RulePlanner(P, ep, idx)
 
         def answer(q):
+            t0 = time.time()
             pl = R.plan(q)
             b = pl.best
-            return {"level": "D0", "answer": b.answer.values if b else [], "confidence": pl.confidence}
+            return {"level": "D0", "answer": b.answer.values if b else [], "confidence": pl.confidence,
+                    "secs": round(time.time() - t0, 2)}
     else:
         C = make_cascade(P, ep, idx, use_llm=not a.no_llm)
 
         def answer(q):
             return C.ask(q).to_json()
-    rows, by_level = [], collections.defaultdict(lambda: collections.Counter())
-    t = time.time()
+    # rows are appended to <out>.jsonl as they finish, so an interrupted run resumes
+    # with the questions it has not answered yet
+    partial = Path(a.out + ".jsonl") if a.out else None
+    rows = []
+    if partial and partial.exists():
+        rows = [json.loads(line) for line in partial.read_text(encoding="utf-8").splitlines() if line.strip()]
+        done = {r["idx"] for r in rows}
+        qs = [q for q in qs if q["idx"] not in done]
+        print(f"resuming: {len(rows)} answered, {len(qs)} to go", file=sys.stderr)
+    elif partial:
+        partial.parent.mkdir(parents=True, exist_ok=True)
+    t, total, n0 = time.time(), len(rows) + len(qs), len(rows)
     for i, item in enumerate(qs, 1):
         r = answer(item["question"])
         s = score(r["answer"], item["gold"])
-        rows.append({"idx": item["idx"], "question": item["question"], "gold": item["gold"][:10], **r, **s})
-        by_level[r["level"]]["n"] += 1
-        by_level[r["level"]]["hit"] += s["hit"]
+        row = {"idx": item["idx"], "question": item["question"], "gold": item["gold"][:10], **r, **s}
+        rows.append(row)
+        if partial:
+            with partial.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
         if i % 10 == 0 or i == len(qs):
             hit = sum(x["hit"] for x in rows) / len(rows)
-            print(f"[{i}/{len(qs)}] hit {hit:.3f}  {(time.time() - t) / i:.1f}s/q", file=sys.stderr)
+            print(f"[{n0 + i}/{total}] hit {hit:.3f}  {(time.time() - t) / i:.1f}s/q", file=sys.stderr)
+    by_level = collections.defaultdict(collections.Counter)
+    for r in rows:
+        by_level[r["level"]]["n"] += 1
+        by_level[r["level"]]["hit"] += r["hit"]
     n = max(1, len(rows))
     summary = {"n": len(rows), "hit": round(sum(x["hit"] for x in rows) / n, 4),
-               "f1": round(sum(x["f1"] for x in rows) / n, 4), "secs_per_q": round((time.time() - t) / n, 2),
+               "f1": round(sum(x["f1"] for x in rows) / n, 4),
+               "secs_per_q": round(sum(x.get("secs", 0) for x in rows) / n, 2),
                "by_level": {k: f"{int(v['hit'])}/{v['n']}" for k, v in sorted(by_level.items())}}
     print(json.dumps(summary, indent=1))
     if a.out:
