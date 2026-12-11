@@ -206,6 +206,12 @@ def cmd_eval(a) -> int:
     t, total, n0 = time.time(), len(rows) + len(qs), len(rows)
     for i, item in enumerate(qs, 1):
         r = answer(item["question"])
+        quota = next((t for t in r.get("trace") or [] if "429" in str(t) and "quota" in str(t).lower()), None)
+        if quota:
+            # the provider's request quota is used up: every further answer would be a
+            # silent LLM failure, so stop here; the question is not saved and a rerun resumes
+            print(f"stopping: LLM request quota exceeded ({str(quota)[:200]})", file=sys.stderr)
+            break
         s = score(r["answer"], item["gold"])
         row = {"idx": item["idx"], "question": item["question"], "gold": item["gold"][:10], **r, **s}
         rows.append(row)
