@@ -1,3 +1,4 @@
+# Load a KG (see README.md), e.g.:
 # docker exec -i virtuoso_ama_kbqa isql 1111 dba kit_ama_kbqa "EXEC=ld_dir('/usr/share/proj', 'kb.nt', 'http://kqapro.org/kb'); rdf_loader_run(); checkpoint;"
 
 name: ama-kbqa
@@ -37,17 +38,6 @@ services:
       - VIRT_SPARQL_MaxQueryExecutionTime=900
       - SPARQL_UPDATE=true
 
-  qdrant:
-    # Pinned >= v1.15.2 for server-side BM25 sparse inference (hybrid search);
-    # v1.17.1 is the version the retrieval layer is tested against.
-    image: qdrant/qdrant:v1.17.1
-    container_name: qdrant_ama_kbqa
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:6335:6333"
-    volumes:
-      - ama_qdrant_data:/qdrant/storage
-
   frontend:
     build:
       context: .
@@ -55,9 +45,8 @@ services:
     image: ama-kbqa-frontend
     container_name: frontend_ama_kbqa
     restart: unless-stopped
-    # Bridge network (default) so the frontend can reach 'qdrant' and
-    # 'virtuoso' by service name; ports: exposes Streamlit to 127.0.0.1:8502
-    # on the host (SSH-tunnel-only per our deployment model).
+    # Bridge network (default) so the frontend reaches 'virtuoso' by service name;
+    # Streamlit is published on 127.0.0.1:8502 only (SSH tunnel for remote use).
     ports:
       - "127.0.0.1:8502:8502"
     env_file:
@@ -68,13 +57,9 @@ services:
       - ./config.docker.toml:/app/config.toml
       - ./.streamlit_cache:/app/.streamlit
       - ./db/datasets:/app/db/datasets
-      - ./db/kqapro_questionnaire.json:/app/db/kqapro_questionnaire.json:ro
-      - ./db/sciqa_questionnaire.json:/app/db/sciqa_questionnaire.json:ro
-      - ./benchmark_results:/app/benchmark_results
-      - ./batch_results:/app/batch_results
+      # profiles + label indexes (ama-kbqa profile / index) and the LLM reply cache
+      - ./db/profiles:/app/db/profiles
     depends_on:
-      qdrant:
-        condition: service_started
       virtuoso:
         condition: service_started
     healthcheck:
@@ -84,5 +69,4 @@ services:
       retries: 5
       start_period: 30s
 volumes:
-  ama_qdrant_data:
   ama_virtuoso_data:

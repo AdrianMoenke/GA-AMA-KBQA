@@ -83,7 +83,7 @@ class GenericAgent:
         cfg = C.load_config()
         provider = provider or cfg.get("cascade", {}).get("provider") or cfg["llm"]["chat_provider"]
         model = model or cfg.get("cascade", {}).get("agent_model") or cfg.get("cascade", {}).get("model") or cfg[provider]["chat_model"]
-        return cls(tools, C._create_client(provider), model, **kw)
+        return cls(tools, C.create_client(provider), model, **kw)
 
     def system_prompt(self) -> str:
         s = self.t.profile_summary()

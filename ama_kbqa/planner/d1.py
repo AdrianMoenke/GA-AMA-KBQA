@@ -30,7 +30,7 @@ class Reranker:
     def available(self) -> bool:
         if self._model is None and self._error is None:
             try:
-                from ama_kbqa.retrieval.reranker import get_reranker
+                from ama_kbqa.planner.reranker import get_reranker
                 self._model = get_reranker(self.model_name)
             except Exception as e:  # ImportError, download failure, ...
                 self._error = f"{type(e).__name__}: {e}"

@@ -1,5 +1,3 @@
-"""
-AMA KBQA - Multi-Agent Knowledge Base Question Answering System
-"""
+"""AMA-KBQA: KG-agnostic question answering over any SPARQL knowledge graph (profile -> IR -> SPARQL)."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

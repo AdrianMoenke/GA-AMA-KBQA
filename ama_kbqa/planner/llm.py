@@ -2,7 +2,7 @@
 
 Any OpenAI-compatible endpoint works (KIT AI toolbox, OpenRouter, a local
 llama.cpp server); the provider sections of ``config.toml`` and the keys in
-``.env`` are reused through :func:`ama_kbqa.config._create_client`.
+``.env`` are reused through :func:`ama_kbqa.config.create_client`.
 
 Structured output is requested as ``response_format=json_schema``. Endpoints
 that reject it get ``json_object`` and then plain text; the reply is parsed
@@ -121,7 +121,7 @@ class OpenAIChat:
         cfg = C.load_config()
         provider = provider or cfg.get("cascade", {}).get("provider") or cfg["llm"]["chat_provider"]
         model = model or cfg.get("cascade", {}).get("model") or cfg[provider]["chat_model"]
-        client = C._create_client(provider)
+        client = C.create_client(provider)
         extra = {}
         routing = cfg[provider].get("chat_model_provider") if provider == "openrouter" else None
         if routing:

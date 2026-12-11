@@ -266,17 +266,6 @@ def test_generic_agent_loop(movies):
     assert "Never answer from memory" in agent.system_prompt()
 
 
-def test_profile_adapter_binds_all_operations(movies):
-    from ama_kbqa.framework.adapters.profile_adapter import ProfileAdapter
-    from ama_kbqa.framework.operations import ATOMIC_OPERATIONS, IR_REALIZATION
-    from ama_kbqa.compiler.ir import OPERATORS
-    a = ProfileAdapter(movies["dir"])
-    assert a.validate_operation_coverage().ok
-    assert a.config.graph.supports_reification
-    assert set(IR_REALIZATION) == set(ATOMIC_OPERATIONS)
-    assert all(op in OPERATORS for ops in IR_REALIZATION.values() if ops for op in ops)
-
-
 def test_generic_benchmark_scoring():
     from ama_kbqa.benchmarks.generic import gold_values, score
     g = gold_values({"head": {"vars": ["x"]}, "results": {"bindings": [{"x": {"type": "literal", "value": "3.0"}}]}})

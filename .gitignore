@@ -213,7 +213,6 @@ __marimo__/
 
 /db/datasets/kqapro/kb.json
 /db/datasets/kqapro/kb.nt
-/db/qdrant_storage
 /db/virtuoso_storage
 db/datasets/kqapro/test.json
 db/datasets/kqapro/train.json
@@ -225,9 +224,7 @@ claude.md
 **.tex
 **.pdf
 **.log
-/benchmark_results
-/batch_results
-/used_results
+/results/
 /graphify-out/
 
 # KG-agnostic pipeline: generated per machine (ama-kbqa profile / index), LLM reply cache

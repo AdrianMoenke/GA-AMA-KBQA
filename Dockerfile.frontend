@@ -1,9 +1,7 @@
-# AMA-KBQA Streamlit frontend — containerized for auto-restart and lifecycle uniformity.
+# AMA-KBQA web UI (ama-kbqa frontend) in a container.
 #
-# Runs ama-kbqa-frontend on port 8502, bound to 0.0.0.0 inside the container so
-# compose can publish it on 127.0.0.1:8502. The compose stack uses the default
-# bridge network; in-cluster the frontend reaches qdrant/virtuoso by service name
-# (config.docker.toml uses those hostnames).
+# Streamlit listens on 0.0.0.0:8502 inside the container; compose publishes it on
+# 127.0.0.1:8502. The frontend reaches Virtuoso by service name (config.docker.toml).
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 ENV UV_COMPILE_BYTECODE=1 \
@@ -27,4 +25,4 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8502
 
-CMD ["ama-kbqa-frontend", "--server.port", "8502", "--server.address", "0.0.0.0", "--server.headless", "true"]
+CMD ["ama-kbqa", "frontend", "--server.port", "8502", "--server.address", "0.0.0.0", "--server.headless", "true"]
