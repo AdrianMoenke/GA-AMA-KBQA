@@ -354,6 +354,26 @@ JUDGE_MODEL_CONFIG = ModelConfig(
     api_key_env="OPENROUTER_API_KEY"
 )
 
+
+def _judge_model_config() -> ModelConfig:
+    """Judge from config.toml [postprocessing] (judge_provider/judge_model);
+    falls back to JUDGE_MODEL_CONFIG when the config is unreadable."""
+    try:
+        from ama_kbqa.config import load_config
+        cfg = load_config()
+        pp = cfg.get("postprocessing", {})
+        provider = pp.get("judge_provider") or JUDGE_MODEL_CONFIG.provider
+        pcfg = cfg.get(provider, {})
+        return ModelConfig(
+            name=f"{provider}-judge",
+            provider=provider,
+            model_id=pp.get("judge_model") or pcfg.get("chat_model") or JUDGE_MODEL_CONFIG.model_id,
+            base_url=pcfg.get("base_url", JUDGE_MODEL_CONFIG.base_url),
+            api_key_env=f"{provider.upper()}_API_KEY",
+        )
+    except Exception:
+        return JUDGE_MODEL_CONFIG
+
 # Approximate costs per 1M tokens (input/output) for cost estimation
 MODEL_COSTS = {
     "minimax-m2.1": {"input": 0.5, "output": 1.5},
@@ -745,12 +765,13 @@ async def evaluate_accuracy_llm(
     if predicted is None:
         return False
 
-    api_key = os.getenv(JUDGE_MODEL_CONFIG.api_key_env)
+    judge = _judge_model_config()
+    api_key = os.getenv(judge.api_key_env)
     if not api_key:
         print("  [Judge] No API key, falling back to string matching")
         return evaluate_accuracy_string(predicted, gold, q_type)
 
-    client = AsyncOpenAI(api_key=api_key, base_url=JUDGE_MODEL_CONFIG.base_url)
+    client = AsyncOpenAI(api_key=api_key, base_url=judge.base_url)
 
     prompt = f"""You are a strict judge evaluating answers to knowledge base questions.
 Your task is to determine if the predicted answer correctly answers the question.
@@ -779,7 +800,7 @@ Respond with JSON: {{"correct": true}} or {{"correct": false}}"""
 
     async def call_judge(use_json_mode: bool) -> Optional[bool]:
         kwargs = {
-            "model": JUDGE_MODEL_CONFIG.model_id,
+            "model": judge.model_id,
             "messages": [{"role": "user", "content": prompt}],
             "max_tokens": 20,
             "temperature": 0

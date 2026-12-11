@@ -102,7 +102,7 @@ class ResponseCache:
 class OpenAIChat:
     """Chat client over an OpenAI-compatible endpoint."""
 
-    def __init__(self, client: Any, model: str, temperature: float = 0.0, max_tokens: int = 2000,
+    def __init__(self, client: Any, model: str, temperature: float = 0.0, max_tokens: int = 8000,
                  cache: ResponseCache | None = None, extra_body: dict | None = None):
         self.client = client
         self.model = model
@@ -126,7 +126,8 @@ class OpenAIChat:
         routing = cfg[provider].get("chat_model_provider") if provider == "openrouter" else None
         if routing:
             extra["provider"] = {"order": [routing], "allow_fallbacks": False}
-        return cls(client, model, temperature=temperature,
+        max_tokens = int(cfg.get("cascade", {}).get("max_tokens", 8000))
+        return cls(client, model, temperature=temperature, max_tokens=max_tokens,
                    cache=ResponseCache(cache_path) if cache_path else None, extra_body=extra)
 
     def _request(self, messages: list[dict], schema: dict | None, name: str) -> str:
@@ -158,7 +159,15 @@ class OpenAIChat:
             if u is not None:
                 self.tokens["prompt"] += getattr(u, "prompt_tokens", 0) or 0
                 self.tokens["completion"] += getattr(u, "completion_tokens", 0) or 0
-            return r.choices[0].message.content or ""
+            content = r.choices[0].message.content or ""
+            if not content.strip() and getattr(r.choices[0], "finish_reason", None) == "length" \
+                    and kw["max_tokens"] < 4 * self.max_tokens:
+                # reasoning models can spend the whole budget thinking: retry once with more room
+                kw["max_tokens"] = 2 * kw["max_tokens"]
+                r = self.client.chat.completions.create(**kw)
+                self.calls += 1
+                content = r.choices[0].message.content or ""
+            return content
         raise LLMError(f"all response formats rejected: {last}")
 
     def chat_json(self, messages: list[dict], schema: dict | None = None, name: str = "answer") -> dict:

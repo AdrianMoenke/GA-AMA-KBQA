@@ -4,22 +4,16 @@ import sys
 from tqdm import tqdm
 from typing import Dict, List, Any
 from qdrant_client import QdrantClient, models
-from openai import OpenAI
 from dotenv import load_dotenv, find_dotenv
 from pathlib import Path
 
 load_dotenv(find_dotenv())
 
 # --- Configuration ---
-QDRANT_HOST = "localhost"
-QDRANT_PORT = 6333
 COLLECTION_ENTITIES = "kqapro-entities"
 COLLECTION_RELATIONS = "kqapro-relations"
 KB_FILE_NAME = Path("db/datasets/kqapro/kb.json")
 
-# --- OpenRouter / OpenAI Configuration ---
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-OPENROUTER_MODEL = "qwen/qwen3-embedding-8b"
 VECTOR_DIMENSION = 4096
 # Can also be models.Distance.EUCLID or models.Distance.DOT. This is defined in the beginning, when setting up the collection and cannot be changed without recreating the collection.
 # The Distance Measure has to fir the Embedding Model used, in most modern models like Qwen3-Embedding Cosine Similarity is the standard.
@@ -34,18 +28,20 @@ BM25_MODEL = "Qdrant/bm25"
 
 # TODO: Modify this seeding script to no longer add all of the metadata to the payload, only the available keys to save storage space.
 
-# Get API Key
-try:
-    OPENROUTER_API_KEY = os.environ['OPENROUTER_API_KEY']
-except KeyError:
-    print("Error: OPENROUTER_API_KEY environment variable not set. Please set it in the .env File")
-    sys.exit(1)
-
-# Initialize OpenAI Client
-openai_client = OpenAI(
-    base_url=OPENROUTER_BASE_URL,
-    api_key=OPENROUTER_API_KEY,
+# --- Embedding provider: taken from config.toml ([llm].embedding_provider ->
+# [<provider>].embedding_model), key from .env (KIT_API_KEY / OPENROUTER_API_KEY).
+# kit.qwen3-embedding-8b (KIT) and qwen/qwen3-embedding-8b (OpenRouter) are the
+# same model, so collections built with either one stay compatible.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ama_kbqa.config import (  # noqa: E402
+    get_embedding_client, get_embedding_model_name, get_qdrant_host, get_qdrant_port,
 )
+
+EMBEDDING_MODEL = get_embedding_model_name()
+openai_client = get_embedding_client()
+QDRANT_HOST = get_qdrant_host()
+QDRANT_PORT = get_qdrant_port()
+
 
 # --- Qdrant Setup ---
 
@@ -125,7 +121,7 @@ def get_embeddings(texts: List[str], batch_size: int = 100) -> List[List[float]]
                 clean_batch = [t.replace("\n", " ") for t in batch]
 
                 response = openai_client.embeddings.create(
-                    model=OPENROUTER_MODEL,
+                    model=EMBEDDING_MODEL,
                     input=clean_batch,
                     encoding_format="float"
                 )
@@ -286,7 +282,7 @@ def main():
         print(f"Successfully connected to Qdrant at {QDRANT_HOST}:{QDRANT_PORT}")
     except Exception as e:
         print(f"Error connecting to Qdrant: {e}")
-        print("Please ensure Qdrant is running in Docker on port 6333.")
+        print(f"Please ensure Qdrant is running (docker compose up -d qdrant) on port {QDRANT_PORT}.")
         return
 
     # 2. Setup Collections (with overwrite prompt)

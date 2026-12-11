@@ -4,7 +4,7 @@ Populate Qdrant with SciQA/ORKG entities and relations for semantic search.
 This script:
 1. Queries Virtuoso for ORKG resources (papers, contributions, research fields, etc.)
 2. Extracts labels for embedding
-3. Creates embeddings using OpenRouter
+3. Creates embeddings with the provider from config.toml (KIT or OpenRouter)
 4. Uploads to Qdrant collections: sciqa-entities, sciqa-relations
 
 Configuration:
@@ -18,24 +18,19 @@ import sys
 from tqdm import tqdm
 from typing import List
 from qdrant_client import QdrantClient, models
-from openai import OpenAI
 from SPARQLWrapper import SPARQLWrapper, JSON
 from dotenv import load_dotenv, find_dotenv
+from pathlib import Path
 
 load_dotenv(find_dotenv())
 
 # --- Configuration ---
-QDRANT_HOST = "localhost"
-QDRANT_PORT = 6333
-VIRTUOSO_ENDPOINT = "http://localhost:8890/sparql"
+VIRTUOSO_ENDPOINT = os.environ.get("AMA_VIRTUOSO_ENDPOINT", "http://127.0.0.1:8890/sparql")
 SCIQA_GRAPH = "http://sciqa.org/kg"
 
 COLLECTION_ENTITIES = "sciqa-entities"
 COLLECTION_RELATIONS = "sciqa-relations"
 
-# --- OpenRouter Configuration ---
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-OPENROUTER_MODEL = "qwen/qwen3-embedding-8b"
 VECTOR_DIMENSION = 4096
 DISTANCE_MEASURE = models.Distance.COSINE
 # BM25 sparse index for hybrid search. Collections are always created
@@ -46,18 +41,20 @@ DISTANCE_MEASURE = models.Distance.COSINE
 BM25_SPARSE_VECTOR_NAME = "bm25"
 BM25_MODEL = "Qdrant/bm25"
 
-# Get API Key
-try:
-    OPENROUTER_API_KEY = os.environ['OPENROUTER_API_KEY']
-except KeyError:
-    print("Error: OPENROUTER_API_KEY environment variable not set.")
-    sys.exit(1)
-
-# Initialize clients
-openai_client = OpenAI(
-    base_url=OPENROUTER_BASE_URL,
-    api_key=OPENROUTER_API_KEY,
+# --- Embedding provider: taken from config.toml ([llm].embedding_provider ->
+# [<provider>].embedding_model), key from .env (KIT_API_KEY / OPENROUTER_API_KEY).
+# kit.qwen3-embedding-8b (KIT) and qwen/qwen3-embedding-8b (OpenRouter) are the
+# same model, so collections built with either one stay compatible.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ama_kbqa.config import (  # noqa: E402
+    get_embedding_client, get_embedding_model_name, get_qdrant_host, get_qdrant_port,
 )
+
+EMBEDDING_MODEL = get_embedding_model_name()
+openai_client = get_embedding_client()
+QDRANT_HOST = get_qdrant_host()
+QDRANT_PORT = get_qdrant_port()
+
 
 sparql = SPARQLWrapper(VIRTUOSO_ENDPOINT)
 sparql.setReturnFormat(JSON)
@@ -115,7 +112,7 @@ def setup_collections(client: QdrantClient) -> bool:
 
 
 def get_embeddings(texts: List[str], batch_size: int = 100) -> List[List[float]]:
-    """Generates embeddings using OpenRouter with batching."""
+    """Generates embeddings (provider from config.toml) with batching."""
     if not texts:
         return []
 
@@ -129,7 +126,7 @@ def get_embeddings(texts: List[str], batch_size: int = 100) -> List[List[float]]
                 clean_batch = [t.replace("\n", " ") for t in batch]
 
                 response = openai_client.embeddings.create(
-                    model=OPENROUTER_MODEL,
+                    model=EMBEDDING_MODEL,
                     input=clean_batch,
                     encoding_format="float"
                 )

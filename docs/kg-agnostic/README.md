@@ -63,6 +63,19 @@ LLM levels (D2/D3) use `[cascade]` in `config.toml` (provider `kit`, `openrouter
 `.env` (`KIT_API_KEY` / `OPENROUTER_API_KEY`). Without a key the cascade runs D0 (+D1) and says so.
 Replies are cached in `db/llm_cache.sqlite`, so re-running an evaluation costs nothing.
 
+The default is the KIT AI toolbox for everything: chat `kit.glm-5.3-flash` and embeddings
+`kit.qwen3-embedding-8b` (`[kit]` in `config.toml`; `[llm]`, `[synthesis]`, `[postprocessing]` and
+`[fewshot_generator]` point to it). `kit.qwen3-embedding-8b` is the same model as
+`qwen/qwen3-embedding-8b` on OpenRouter, so Qdrant collections built with either one are compatible.
+List the models your key can use with
+`curl -H "Authorization: Bearer $KIT_API_KEY" https://ki-toolbox.scc.kit.edu/api/v1/models`.
+GLM is a reasoning model: `[cascade] max_tokens` (8000) leaves room for its thinking, and a reply that
+is cut off empty is retried once with twice the budget.
+
+The Qdrant collections of the original agents (`db/populate_kqapro_vectors.py`,
+`db/populate_sciqa_vectors.py`) also use the configured embedding provider and the Qdrant host/port
+from `config.toml`. KQA Pro takes about 8 minutes, SciQA (170k resources) about 70 minutes.
+
 ## Adding a new KG (e.g. the business KG or a biomedical KG)
 
 1. Load the RDF into Virtuoso (a named graph), see `docs/guides/dataset_integration.md` for bulk loading.

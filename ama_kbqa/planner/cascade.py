@@ -96,9 +96,11 @@ class Cascade:
         if self.agent is not None:
             try:
                 out = self.agent(question)
-                vals = out if isinstance(out, list) else [str(out)]
-                trace.append("D3 agent answered")
-                return CascadeResult(question, "D3", vals, None, None, 0.5, time.time() - t, trace)
+                vals = [v for v in (out if isinstance(out, list) else [out]) if v is not None and str(v).strip()]
+                if vals:
+                    trace.append("D3 agent answered")
+                    return CascadeResult(question, "D3", vals, None, None, 0.5, time.time() - t, trace)
+                trace.append("D3 agent gave no answer")
             except Exception as e:  # the agent is best effort
                 trace.append(f"D3 failed: {type(e).__name__}: {e}")
 
