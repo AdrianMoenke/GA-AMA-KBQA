@@ -23,6 +23,8 @@ dependencies = [
     "requests>=2.32.5",
     "fastmcp>=2.13.1",
     "pytest>=9.0.2",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -41,6 +43,7 @@ shacl = [
 
 [project.scripts]
 ama-kbqa = "ama_kbqa.kgcli:main"
+ama-kbqa-api = "ama_kbqa.api.server:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
