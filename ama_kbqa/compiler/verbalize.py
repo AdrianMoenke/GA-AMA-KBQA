@@ -10,7 +10,7 @@ from ama_kbqa.compiler.ir import Program
 from ama_kbqa.profile.model import KGProfile
 
 _CMP = {"=": "is", "!=": "is not", "<": "is less than", ">": "is greater than",
-        "<=": "is at most", ">=": "is at least"}
+        "<=": "is at most", ">=": "is at least", "contains": "contains"}
 _CMP_TIME = {"<": "is before", ">": "is after", "<=": "is not after", ">=": "is not before"}
 
 
@@ -66,6 +66,11 @@ def verbalize(prog: Program, profile: KGProfile | None = None) -> str:
             out = f"{ent(ins[0])} and also {ent(ins[1])}"
         elif s.op == "Or":
             out = f"{ent(ins[0])} or {ent(ins[1])}"
+        elif s.op == "TopBy":
+            word = "largest" if a.get("order") == "max" else "smallest"
+            k = int(a.get("k") or 1)
+            which = "the one" if k == 1 else f"the {k}"
+            out = f"{which} of {ent(ins[0])} with the {word} {_pname(profile, a['attr'])}"
         else:
             out = f"<{s.op}>"
         memo[i] = out
@@ -99,6 +104,25 @@ def verbalize(prog: Program, profile: KGProfile | None = None) -> str:
     if s.op == "Verify":
         src = prog.sub(ins[0])
         return f"is it true that {verbalize(src, profile)} {_cmp(a.get('cmp', '='), a.get('vtype'))} {a['value']}"
+    if s.op == "Aggregate":
+        src = prog.sub(ins[0])
+        word = {"count": "the number of distinct", "sum": "the sum of", "avg": "the average of",
+                "max": "the largest of", "min": "the smallest of"}[a.get("agg", "count")]
+        return f"{word} {verbalize(src, profile)}"
+    if s.op in ("GroupBy", "TopGroup"):
+        pred = _pname(profile, a["pred"])
+        key = f"{pred}" if a.get("dir", "out") == "out" else f"thing whose {pred} they are"
+        agg = a.get("agg", "count")
+        measure = ("how many of them" if agg == "count" else
+                   f"the {dict(sum='total', avg='average', max='largest', min='smallest')[agg]} "
+                   f"{_pname(profile, a.get('attr', ''))}")
+        if s.op == "GroupBy":
+            return f"for each {key} of {ent(ins[0])}: {measure}"
+        word = "largest" if a.get("order", "max") == "max" else "smallest"
+        if agg == "count":
+            word = "most common" if a.get("order", "max") == "max" else "least common"
+            return f"the {word} {key} of {ent(ins[0])}"
+        return f"the {key} of {ent(ins[0])} with the {word} {measure.replace('the ', '', 1)}"
     return ent(len(prog.steps) - 1)
 
 

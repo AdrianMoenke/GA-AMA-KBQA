@@ -5,9 +5,10 @@ Two modes, tried in this order by the cascade:
 select    "discriminate, do not generate": the executed D0 candidates are shown
           as English readings with a sample of their answers; the model picks
           one or says none fits.
-generate  the model writes a program over the 16 IR operators. Structured
+generate  the model writes a program over the 20 IR operators. Structured
           output (JSON schema) restricts names to a vocabulary cut from the
-          shapes of the linked entities' classes (plus one hop further). Every
+          shapes of the linked entities' classes (plus one hop further, plus the
+          predicates on the paths D0 found, which may be several hops long). Every
           proposal is validated, type-checked against the shapes and executed;
           errors go back to the model as feedback (with the fillers that would be
           valid) for a bounded number of rounds.
@@ -37,7 +38,7 @@ GENERATE_SYSTEM = """You translate a question into a program that is run on a kn
 A program is a list of steps. Each step applies one operator; "in" lists the indices of
 earlier steps whose outputs it uses. The output of the last step is the answer.
 Types: set = set of entities, names = entity labels, values = literal values,
-count = a number, pred = relation names, bool = yes/no.
+count = a number, pred = relation names, bool = yes/no, table = rows of (group label, aggregate).
 
 Operators:
 {operators}
@@ -47,6 +48,8 @@ How the graph is organised:
 - A relation links two entities and is written S --relation--> O. Relate with dir "out" goes
   from the input entities S to O; dir "in" goes from O back to S.
 - An attribute links an entity to a literal value (text, number, date, year).
+- What the question asks about may be several relations away from the entities it names: chain
+  Relate steps along the relations listed (each step's output is the next step's input).
 - A qualifier annotates one fact (an entity's relation or attribute value), e.g. a time or a role.
 
 Rules:
@@ -56,6 +59,10 @@ Rules:
 - Choose the operator that produces the type of answer the question asks for: a yes/no question
   ends in Verify, "how many" in Count, "which/who/what entity" in QueryName or SelectExtreme/Compare,
   "what is the <attribute>" in QueryAttr, "how is X related to Y" in QueryRelation.
+- "which X has the highest/lowest <attribute> ..." where X is not the set ranked: TopBy on the set
+  that carries the attribute, then Relate on to X. "the most common <thing>" is TopGroup with
+  agg count; "for each <group> ..." / "... and its <group>" is GroupBy; average / total / maximum
+  of values is Aggregate over QueryAttr.
 - Prefer the shortest program that answers the question exactly.
 """
 
@@ -105,7 +112,8 @@ class Vocabulary:
         return "\n".join(lines)
 
 
-def build_vocabulary(profile: KGProfile, link: Linking, classes_of, max_vocab: dict | None = None) -> Vocabulary:
+def build_vocabulary(profile: KGProfile, link: Linking, classes_of, max_vocab: dict | None = None,
+                     path_preds: list[str] | None = None) -> Vocabulary:
     """Schema linking for the LLM: the predicates of the linked entities' class shapes, one hop
     beyond them, and the predicates whose names match the question; ranked by name overlap
     with the question, then usage."""
@@ -140,6 +148,13 @@ def build_vocabulary(profile: KGProfile, link: Linking, classes_of, max_vocab: d
             if cl:
                 rel += ranked(cl, "out", ("Relation",), 6, 0.3)
                 att += ranked(cl, "out", ("Attribute",), 8, 0.3)
+    # the relations and attributes on the paths D0 found (multi-hop readings), best candidates first
+    for pp in path_preds or []:
+        role = P.roles.get(pp)
+        if role == "Relation" and pp not in rel:
+            rel.insert(min(len(rel), 10), pp)
+        elif role == "Attribute" and pp not in att:
+            att.insert(min(len(att), 10), pp)
     # the whole schema, by name only
     rel += ranked(None, "out", ("Relation",), 15, 0.5)
     att += ranked(None, "out", ("Attribute",), 15, 0.5)
@@ -183,6 +198,21 @@ def build_vocabulary(profile: KGProfile, link: Linking, classes_of, max_vocab: d
 
     values = [(v.text, v.value, v.vtype) for v in link.values]
     return Vocabulary(ents, classes, relations, attributes, qualifiers, values)
+
+
+def path_predicates(plan: Plan | None, top: int = 20) -> list[str]:
+    """Predicates used by the best D0 candidates (those that ran without error first)."""
+    if plan is None:
+        return []
+    out: list[str] = []
+    cands = [c for c in plan.candidates if c.answer is not None and c.answer.ok] + plan.candidates
+    for c in cands[:top]:
+        for st in c.program.steps:
+            for k in ("pred", "attr"):
+                v = st.args.get(k)
+                if v and v not in out:
+                    out.append(v)
+    return out
 
 
 @dataclass
@@ -264,10 +294,11 @@ class LLMPlanner:
             out.append(Issue(i, "unknown_entity", f"no entity has the exact label {name!r}.", "error", sugg))
         return out
 
-    def generate(self, question: str, link: Linking | None = None, vocab: Vocabulary | None = None) -> D2Result:
+    def generate(self, question: str, link: Linking | None = None, vocab: Vocabulary | None = None,
+                 plan: Plan | None = None) -> D2Result:
         t = time.time()
-        link = link or self.d0.linker.link(question)
-        vocab = vocab or build_vocabulary(self.p, link, self.d0.classes_of)
+        link = link or (plan.linking if plan else self.d0.linker.link(question))
+        vocab = vocab or build_vocabulary(self.p, link, self.d0.classes_of, path_preds=path_predicates(plan))
         schema = json_schema(vocab.enums(), max_steps=self.max_steps)
         system = GENERATE_SYSTEM.format(operators=describe_operators())
         msgs = [{"role": "system", "content": system},

@@ -20,6 +20,7 @@ import re
 
 from ama_kbqa.profile.endpoint import escape_literal, iri_filter, is_valid_iriref
 from ama_kbqa.profile.model import KGProfile
+from ama_kbqa.profile.stats import LEAD_NUMBER_REGEX, PLAIN_NUMBER_REGEX
 
 XSD = "http://www.w3.org/2001/XMLSchema#"
 _NUM_RE = re.compile(r"^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$")
@@ -111,6 +112,34 @@ def value_access(subj: str, pred: str, ctx: Ctx):
     return pat, o, v, u, kinds
 
 
+def num_expr(v: str, pred: str, ctx: Ctx) -> str:
+    """Numeric reading of value variable ``v``, by how the profile says ``pred`` stores numbers:
+    typed/plain -> cast of the lexical form; lead -> cast of the leading number ("9.9%" -> 9.9)."""
+    if ctx.p.number_format(pred) == "lead":
+        num = f'REPLACE(STR({v}), "^[<>~ ]{{0,3}}([-+]?[0-9]+([.,][0-9]+)?).*$", "$1")'
+        return f'xsd:decimal(REPLACE({num}, ",", "."))'
+    return f"xsd:decimal(STR({v}))"
+
+
+def num_guard(v: str, pred: str, ctx: Ctx) -> str:
+    """FILTER keeping only values the numeric cast can read. Needed where a failed cast is not
+    simply false (ORDER BY puts unbound keys first; aggregates would error); empty when the
+    predicate stores typed numbers only."""
+    fmt = ctx.p.number_format(pred)
+    if fmt in (None, "typed"):
+        return ""
+    rx = LEAD_NUMBER_REGEX if fmt == "lead" else PLAIN_NUMBER_REGEX
+    return f'FILTER(REGEX(STR({v}), "{rx}"))'
+
+
+def sort_key(v: str, pred: str, ctx: Ctx) -> tuple[str, str]:
+    """(expression, guard) to order or aggregate the values of ``pred`` numerically when they are
+    numbers, by the stored value otherwise (typed dates, ISO date strings)."""
+    if ctx.p.is_numeric(pred):
+        return num_expr(v, pred, ctx), num_guard(v, pred, ctx)
+    return v, ""
+
+
 def split_quantity(value: str):
     parts = value.strip().split(" ", 1)
     return parts[0], (parts[1].strip() if len(parts) > 1 else None)
@@ -121,16 +150,17 @@ def compare(v: str, pred: str, value: str, op: str, mode: str, ctx: Ctx) -> str:
     ``mode`` in string|number|year|date. Only branches present in the shape are emitted."""
     p = ctx.p
     kinds = p.kinds.get(pred, {})
+    if op == "contains":
+        return f'FILTER(CONTAINS(LCASE(STR({v})), LCASE("{escape_literal(value)}")))'
     op = op if op in ("=", "!=", "<", ">", "<=", ">=") else "="
     if mode == "string":
-        if op in ("=", "!="):
-            return f'FILTER(STR({v}) {op} "{escape_literal(value)}")'
         return f'FILTER(STR({v}) {op} "{escape_literal(value)}")'
     if mode == "number":
         num, unit = split_quantity(value)
         if not _NUM_RE.match(num):
             return "FILTER(false)"
-        f = f"FILTER(xsd:decimal(STR({v})) {op} {num})"
+        # standalone cast: a value it cannot read makes the FILTER false, nothing else
+        f = f"FILTER({num_expr(v, pred, ctx)} {op} {num})"
         unit_iri = ctx.units.get(KGProfile.norm(unit)) if unit else None
         if unit and KGProfile.norm(unit) != "1" and unit_iri and ctx.value_obj.get(v) and p.unit_path:
             # required triple in the same group (a FILTER on an OPTIONAL-bound unit would

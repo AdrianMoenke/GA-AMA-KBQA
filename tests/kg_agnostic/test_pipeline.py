@@ -10,7 +10,7 @@ import json
 import pytest
 
 from ama_kbqa.compiler.execute import execute
-from ama_kbqa.compiler.ir import IRError, Program, json_schema
+from ama_kbqa.compiler.ir import OPERATORS, IRError, Program, json_schema
 from ama_kbqa.compiler.typecheck import TypeChecker
 from ama_kbqa.compiler.verbalize import verbalize
 
@@ -131,9 +131,74 @@ def test_ir_validation_and_schema():
         Program.from_json({"steps": [{"op": "Find", "name": "x"}, {"op": "Find", "name": "y"}]}).validate()
     sch = json_schema({"relation": ["director"], "attribute": ["duration"]})
     variants = sch["properties"]["steps"]["items"]["anyOf"]
-    assert len(variants) == 16
+    assert len(variants) == len(OPERATORS) == 20
     rel = next(v for v in variants if v["properties"]["op"]["enum"] == ["Relate"])
     assert rel["properties"]["pred"]["enum"] == ["director"]
+    top = next(v for v in variants if v["properties"]["op"]["enum"] == ["TopBy"])
+    assert top["properties"]["k"]["anyOf"][0]["type"] == "integer"
+    with pytest.raises(IRError):     # an aggregate other than count needs the attribute to aggregate
+        Program.from_json({"steps": [{"op": "FindAll"},
+                                     {"op": "GroupBy", "in": [0], "pred": "x", "dir": "out", "agg": "max"}]}).validate()
+
+
+# ------------------------------------------------------------------ numbers in strings, new operators
+def test_profile_leading_number_cast(papers):
+    P = papers["profile"]
+    val = O + "predicate/HAS_VALUE"
+    assert P.lexical[val]["lead"] == 1.0 and P.lexical[val]["number"] < 0.9
+    assert P.is_numeric(val) and P.number_format(val) == "lead"
+    assert P.number_format(O + "predicate/P29") == "plain"     # years as strings: plain numbers
+    assert P.number_format(O + "predicate/P27") is None          # names
+
+
+SQUAD_EVALS = [{"op": "Find", "name": "SQuAD"}, {"op": "Relate", "in": [0], "pred": "has dataset", "dir": "in"},
+               {"op": "Relate", "in": [1], "pred": "has evaluation", "dir": "out"}]
+
+
+def test_topby_ranks_inside_a_path(papers):
+    # the model of the contribution whose F1 on SQuAD is highest: numeric (61.5), not string order ("9.5 ...")
+    a = run(papers, SQUAD_EVALS + [
+        {"op": "Find", "name": "F1"}, {"op": "Relate", "in": [3], "pred": "has metric", "dir": "in"},
+        {"op": "And", "in": [2, 4]}, {"op": "TopBy", "in": [5], "attr": "has value", "order": "max"},
+        {"op": "Relate", "in": [6], "pred": "has evaluation", "dir": "in"},
+        {"op": "Relate", "in": [7], "pred": "has benchmark", "dir": "in"},
+        {"op": "Relate", "in": [8], "pred": "has model", "dir": "out"}, {"op": "QueryName", "in": [9]}])
+    assert a.ok, a.error
+    assert a.values == ["Model F"]
+    a = run(papers, SQUAD_EVALS + [{"op": "FilterAttr", "in": [2], "attr": "has value", "cmp": "<", "value": "52"},
+                                   {"op": "Count", "in": [3]}])
+    assert a.values == ["2"]          # "51.5%" and "9.5 (dev)"
+
+
+def test_groupby_topgroup_aggregate(papers):
+    a = run(papers, SQUAD_EVALS + [{"op": "GroupBy", "in": [2], "pred": "has metric", "dir": "out", "agg": "max",
+                                    "attr": "has value"}])
+    assert a.ok and a.kind == "table", a.error
+    assert a.rows == [["Accuracy", "71"], ["F1", "61.5"]]
+    a = run(papers, [{"op": "FindAll"}, {"op": "FilterClass", "in": [0], "cls": "Benchmark"},
+                     {"op": "TopGroup", "in": [1], "pred": "has dataset", "dir": "out", "agg": "count", "order": "max"}])
+    assert a.values == ["SQuAD"]
+    a = run(papers, SQUAD_EVALS + [{"op": "Find", "name": "Accuracy"},
+                                   {"op": "Relate", "in": [3], "pred": "has metric", "dir": "in"},
+                                   {"op": "And", "in": [2, 4]}, {"op": "QueryAttr", "in": [5], "attr": "has value"},
+                                   {"op": "Aggregate", "in": [6], "agg": "avg"}])
+    assert a.values == ["66"]
+    a = run(papers, [{"op": "FindAll"}, {"op": "FilterClass", "in": [0], "cls": "Paper"},
+                     {"op": "FilterAttr", "in": [1], "attr": "author name", "cmp": "contains", "value": "stone"},
+                     {"op": "Count", "in": [2]}])
+    assert a.values == ["7"]          # "... Stone": 40 papers, every 6th author surname
+
+
+def test_typecheck_new_operators(papers):
+    P = papers["profile"]
+    tc = TypeChecker(P, papers["index"].entity_classes(P))
+    ok = tc.check(Program.from_json({"steps": SQUAD_EVALS + [
+        {"op": "TopBy", "in": [2], "attr": "has value", "order": "max", "k": 2}, {"op": "QueryName", "in": [3]}]}))
+    assert ok.ok, ok.feedback()
+    bad = tc.check(Program.from_json({"steps": [{"op": "FindAll"}, {"op": "FilterClass", "in": [0], "cls": "Paper"},
+                                                {"op": "QueryAttr", "in": [1], "attr": "author name"},
+                                                {"op": "Aggregate", "in": [2], "agg": "avg"}]}))
+    assert not bad.ok and bad.errors[0].code == "bad_agg"
 
 
 @pytest.mark.parametrize("kg", ["movies", "papers"])
@@ -169,6 +234,20 @@ def test_d0_answers_simple_questions(movies, papers):
     R = RulePlanner(papers["profile"], papers["ep"], papers["index"])
     best = R.plan("What is the venue of Paper about topic 4?").best
     assert best is not None and best.answer.values == ["ISWC"]
+
+
+def test_d0_multi_hop_paths(papers):
+    """Three relations from the dataset to the models, found through the class asked for ("models"),
+    without a question word for the middle hops; the ranking variant goes through TopBy."""
+    from ama_kbqa.planner.d0 import RulePlanner
+    R = RulePlanner(papers["profile"], papers["ep"], papers["index"])
+    best = R.plan("Which models are evaluated on the SQuAD dataset?").best
+    assert best is not None, "no answer"
+    assert sorted(best.answer.values) == ["Model B", "Model C", "Model E", "Model F"], best.text(papers["profile"])
+    assert len([s for s in best.program.steps if s.op == "Relate"]) == 3
+    plan = R.plan("Which model has the highest F1 score on the SQuAD dataset?")
+    tops = [c for c in plan.candidates if any(s.op == "TopBy" for s in c.program.steps) and c.answer and c.answer.ok]
+    assert tops and tops[0].answer.values == ["Model F"]
 
 
 # ------------------------------------------------------------------ D2 / cascade

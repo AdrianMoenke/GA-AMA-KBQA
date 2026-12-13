@@ -84,7 +84,7 @@ scripted LLM replies) and run profiler, SHACL, compiler, type checker, linking, 
 | Path | Contents |
 |---|---|
 | `ama_kbqa/profile/` | profiler, conventions, statistics, SHACL shapes, `KGProfile` |
-| `ama_kbqa/compiler/` | IR (16 operators), compiler to SPARQL, executor, type checker, verbaliser |
+| `ama_kbqa/compiler/` | IR (20 operators), compiler to SPARQL, executor, type checker, verbaliser |
 | `ama_kbqa/linking/` | label index (SQLite FTS5) and linker |
 | `ama_kbqa/planner/` | cascade levels D0–D2, LLM client and cache |
 | `ama_kbqa/agents/generic_agent.py`, `ama_kbqa/server/` | D3 agent and the generic KG tools (also as an MCP server: `ama-kbqa serve`) |

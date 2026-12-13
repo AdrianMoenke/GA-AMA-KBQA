@@ -158,23 +158,32 @@ def hierarchy_edges(ep: Endpoint, prof: Profile, limit: int = 500000) -> dict[st
     return {c: sorted(ps) for c, ps in sorted(edges.items())}
 
 
+# a value that starts with a number ("85.3", "9.9%", "12M", "~3", "0,5 for L1"); identifiers
+# such as DOIs ("10.1145/...") or ORCIDs ("0000-0002-...") do not match: the number must be
+# followed by the end, a space, % or a letter. Shared with the compiler's numeric cast.
+LEAD_NUMBER_REGEX = "^[<>~ ]{0,3}[-+]?[0-9]+([.,][0-9]+)?([ %a-zA-Z]|$)"
+PLAIN_NUMBER_REGEX = "^[-+]?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$"
+
+
 def lexical_kinds(ep: Endpoint) -> dict[str, dict]:
-    """For string-valued predicates: share of values that parse as number / year / date.
-    Graphs such as ORKG store every value as xsd:string; this tells the compiler which
-    ones it may compare numerically."""
-    rows = ep.select(r"""SELECT ?p (COUNT(*) AS ?n)
-      (SUM(IF(REGEX(STR(?o), "^[-+]?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$"), 1, 0)) AS ?num)
-      (SUM(IF(REGEX(STR(?o), "^-?[0-9]{1,4}$"), 1, 0)) AS ?yr)
-      (SUM(IF(REGEX(STR(?o), "^-?[0-9]{4}-[0-9]{2}-[0-9]{2}"), 1, 0)) AS ?dt)
-      WHERE { ?s ?p ?o FILTER(isLiteral(?o) && (DATATYPE(?o) = <http://www.w3.org/2001/XMLSchema#string>
-                                                 || LANG(?o) != "")) }
+    """For string-valued predicates: share of values that parse as number / year / date, and
+    of values that start with a number (``lead``). Graphs such as ORKG store every value as
+    xsd:string; this tells the compiler which ones it may compare and sort numerically."""
+    rows = ep.select(f"""SELECT ?p (COUNT(*) AS ?n)
+      (SUM(IF(REGEX(STR(?o), "{PLAIN_NUMBER_REGEX}"), 1, 0)) AS ?num)
+      (SUM(IF(REGEX(STR(?o), "{LEAD_NUMBER_REGEX}"), 1, 0)) AS ?lead)
+      (SUM(IF(REGEX(STR(?o), "^-?[0-9]{{1,4}}$"), 1, 0)) AS ?yr)
+      (SUM(IF(REGEX(STR(?o), "^-?[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}"), 1, 0)) AS ?dt)
+      WHERE {{ ?s ?p ?o FILTER(isLiteral(?o) && (DATATYPE(?o) = <http://www.w3.org/2001/XMLSchema#string>
+                                                 || LANG(?o) != "")) }}
       GROUP BY ?p""")
     out = {}
     for r in rows:
         n = int(v(r["n"]))
-        num, yr, dt = (int(v(r[k])) for k in ("num", "yr", "dt"))
-        if n and (num or dt):
-            out[v(r["p"])] = {"n": n, "number": round(num / n, 4), "year": round(yr / n, 4), "date": round(dt / n, 4)}
+        num, lead, yr, dt = (int(v(r[k] if k in r else ("L", "0"))) for k in ("num", "lead", "yr", "dt"))
+        if n and (num or dt or lead):
+            out[v(r["p"])] = {"n": n, "number": round(num / n, 4), "lead": round(lead / n, 4),
+                              "year": round(yr / n, 4), "date": round(dt / n, 4)}
     return dict(sorted(out.items()))
 
 

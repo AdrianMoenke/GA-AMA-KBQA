@@ -74,6 +74,32 @@ def papers_ttl() -> str:
                      f'orkgp:P29 "{2010 + i % 12}"{S} ; orkgp:P30 orkgr:R8{i % 3} ; orkgp:P27 "{FIRST[i % 12]} {LAST[i % 6]}"{S} ; '
                      f'orkgp:P31 orkgr:R2{i:02d} .')
         lines.append(f'orkgr:R2{i:02d} a orkgc:Contribution ; rdfs:label "Contribution {i}"{S} ; orkgp:P32 orkgr:R9{i % 4} .')
+    # leaderboards (3 hops from a dataset to a model): contribution -> benchmark -> dataset / evaluations
+    # -> metric + value. Values are strings that mostly, but not always, are plain numbers ("61.5 (dev)",
+    # "54.5%"): numeric only through the leading-number cast; "9.5 (dev)" sorts first as a string.
+    for c, lab in (("Benchmark", "Benchmark"), ("Evaluation", "Evaluation"), ("Metric", "Metric"),
+                   ("Dataset", "Dataset"), ("Model", "Model")):
+        lines.append(f'orkgc:{c} a owl:Class ; rdfs:label "{lab}"{S} .')
+    for p, lab in (("HAS_BENCHMARK", "has benchmark"), ("HAS_DATASET", "has dataset"), ("HAS_EVALUATION", "has evaluation"),
+                   ("HAS_METRIC", "has metric"), ("HAS_VALUE", "has value"), ("HAS_MODEL", "has model")):
+        lines.append(f'orkgp:{p} rdfs:label "{lab}"{S} .')
+    for i, d in enumerate(("SQuAD", "GLUE")):
+        lines.append(f'orkgr:D{i} a orkgc:Dataset ; rdfs:label "{d}"{S} .')
+    for i, m in enumerate(("F1", "Accuracy")):
+        lines.append(f'orkgr:M{i} a orkgc:Metric ; rdfs:label "{m}"{S} .')
+    for k in range(6):
+        lines.append(f'orkgr:MO{k} a orkgc:Model ; rdfs:label "Model {chr(65 + k)}"{S} .')
+    for i in range(12):
+        f1 = f"{50 + i}.5" + ("" if i % 3 == 0 else "%" if i % 3 == 1 else " (dev)")
+        if i == 2:
+            f1 = "9.5 (dev)"
+        lines.append(f'orkgr:R2{i:02d} orkgp:HAS_BENCHMARK orkgr:B{i} ; orkgp:HAS_MODEL orkgr:MO{i % 6} .')
+        lines.append(f'orkgr:B{i} a orkgc:Benchmark ; rdfs:label "Benchmark {i}"{S} ; '
+                     f'orkgp:HAS_DATASET orkgr:D{0 if i % 3 else 1} ; orkgp:HAS_EVALUATION orkgr:E{i}a, orkgr:E{i}b .')
+        lines.append(f'orkgr:E{i}a a orkgc:Evaluation ; rdfs:label "Evaluation {i}a"{S} ; orkgp:HAS_METRIC orkgr:M0 ; '
+                     f'orkgp:HAS_VALUE "{f1}"{S} .')
+        lines.append(f'orkgr:E{i}b a orkgc:Evaluation ; rdfs:label "Evaluation {i}b"{S} ; orkgp:HAS_METRIC orkgr:M1 ; '
+                     f'orkgp:HAS_VALUE "{60 + i}"{S} .')
     return "\n".join(lines) + "\n"
 
 

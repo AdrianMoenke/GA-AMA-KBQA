@@ -35,11 +35,15 @@ class CascadeResult:
     confidence: float = 0.0
     secs: float = 0.0
     trace: list[str] = field(default_factory=list)
+    rows: list[list[str]] = field(default_factory=list)   # GroupBy answers: (group, value) rows
 
     def to_json(self) -> dict:
-        return {"question": self.question, "level": self.level, "answer": self.answer,
-                "program": self.program.to_json() if self.program else None, "sparql": self.sparql,
-                "confidence": self.confidence, "secs": round(self.secs, 2), "trace": self.trace}
+        d = {"question": self.question, "level": self.level, "answer": self.answer,
+             "program": self.program.to_json() if self.program else None, "sparql": self.sparql,
+             "confidence": self.confidence, "secs": round(self.secs, 2), "trace": self.trace}
+        if self.rows:
+            d["rows"] = self.rows
+        return d
 
 
 class Cascade:
@@ -66,7 +70,8 @@ class Cascade:
 
         def done(level, prog, ans, conf):
             return CascadeResult(question, level, list(ans.values) if ans else [], prog,
-                                 ans.sparql if ans else None, conf, time.time() - t, trace)
+                                 ans.sparql if ans else None, conf, time.time() - t, trace,
+                                 list(ans.rows) if ans else [])
 
         if best and plan.confidence >= self.accept:
             return done("D0", best.program, best.answer, plan.confidence)
@@ -88,7 +93,7 @@ class Cascade:
                     if r.ok:
                         return done("D2-select", r.program, r.answer, 0.8)
             if self.use_generate:
-                r = self.d2.generate(question, plan.linking)
+                r = self.d2.generate(question, plan.linking, plan=plan)
                 trace += r.trace
                 if r.ok:
                     return done("D2-generate", r.program, r.answer, 0.7)

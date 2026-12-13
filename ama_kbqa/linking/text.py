@@ -18,7 +18,7 @@ what which who whom whose where when why how that this these those there here it
 they them their his her him we us our you your i me my mine yours one ones
 can could would should will shall may might must also both either neither each every any all some
 more most less least many much few fewer other another such same than very just only s
-name named called please tell give list show find""".split())
+name named called please tell give list show find including include includes along together""".split())
 
 # English derivations: question word -> lexicon words it may stand for (language-level cues)
 CUES = {
@@ -32,6 +32,9 @@ CUES = {
     "published": ["publisher", "publication"], "located": ["location"], "where": ["location", "place"],
     "when": ["date", "time", "year"], "tall": ["height"], "high": ["height", "elevation"],
     "old": ["age"], "big": ["area", "size"], "large": ["area", "size"], "long": ["length", "duration"],
+    "longer": ["length", "duration"], "short": ["length", "duration"], "shorter": ["length", "duration"],
+    "length": ["duration"], "taller": ["height"], "higher": ["height", "elevation"], "older": ["age"],
+    "younger": ["age"], "bigger": ["area", "size"], "larger": ["area", "size"], "heavier": ["mass", "weight"],
     "heavy": ["mass", "weight"], "people": ["population"], "inhabitants": ["population"],
     "populous": ["population"], "live": ["residence", "population"], "lives": ["residence"],
     "speak": ["language"], "spoken": ["language"], "won": ["award"], "awarded": ["award"],

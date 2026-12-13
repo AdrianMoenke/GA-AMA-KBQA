@@ -39,6 +39,9 @@ class Mention:
     hits: list[Hit]
     kind: str = "entity"               # entity | class
     classes: list[str] = field(default_factory=list)   # for class mentions: class IRIs
+    # a lower-case single word that is also a word of the schema ("code" next to "source code"):
+    # kept as a possible entity, but a reading need not use it
+    weak: bool = False
 
     @property
     def name(self) -> str:
@@ -92,7 +95,14 @@ class Linker:
 
     def _good_span(self, toks: list[Token], i: int, j: int) -> bool:
         words = [t for t in toks[i:j] if t.text[0].isalnum()]
-        if not words or not toks[i].text[0].isalnum() or not toks[j - 1].text[0].isalnum():
+        # labels may end in a parenthesized part: "Penn Treebank (Word Level)"
+        closes = toks[j - 1].text == ")" and sum(t.text == "(" for t in toks[i:j]) == 1 and j - i >= 4
+        # ... or in "+" glued to the word: "CoNLL++", "C++"
+        k = j
+        while k > i and toks[k - 1].text == "+" and toks[k - 1].start == toks[k - 2].end:
+            k -= 1
+        plus = k < j and toks[k - 1].text[0].isalnum()
+        if not words or not toks[i].text[0].isalnum() or not (toks[j - 1].text[0].isalnum() or closes or plus):
             return False
         if all(t.low in STOP for t in words):
             return False
@@ -122,7 +132,9 @@ class Linker:
             if lowercase and not exact_case:
                 continue
             h = sorted(h, key=lambda x: (x.label != text, x.is_class, x.iri))
-            score = (len(text), len(exact_case) > 0, not lowercase)
+            # longest first, but a label written exactly as in the question beats a slightly longer
+            # one that matches only without case ("STS Benchmark" vs "Benchmark dataset")
+            score = (len(text) + (8 if exact_case else 0), len(exact_case) > 0, not lowercase)
             cands.append((score, i, j, text, h))
         # greedy longest-first, non-overlapping
         taken = [False] * len(toks)
@@ -148,16 +160,35 @@ class Linker:
             for k in range(i, j):
                 blocked[k] = True
         classes = self.classes(q, toks, blocked)
+        # a class name inside a longer entity name is part of that name ("Story Cloze Test")
+        classes = [c for c in classes if not any(m.start <= c.start and c.end <= m.end and m.end - m.start > c.end - c.start
+                                                 and m.text != m.text.lower() for m in ents)]
         schema_chars = [(toks[i].start, toks[j - 1].end) for i, j in self._schema_spans(toks)]
         ents = [m for m in ents if not (m.text == m.text.lower()
                                         and any(a <= m.start and m.end <= b for a, b in
                                                 [(c.start, c.end) for c in classes] + schema_chars))]
+        for m in ents:
+            single = " " not in m.text.strip()
+            if single and (m.text == m.text.lower() or len(m.text) <= 3) and norm(m.text) in self._schema_words():
+                m.weak = True
+        ents = [m for m in ents if not m.weak] + [m for m in ents if m.weak]
         for k, t in enumerate(toks):
             if value_tok[k] or any(c.start <= t.start and t.end <= c.end for c in classes):
                 taken[k] = True
-        words = [stem(t.low) for k, t in enumerate(toks) if not taken[k] and t.text[0].isalnum()
+        weak_tok = [any(m.weak and m.start <= t.start and t.end <= m.end for m in ents) for t in toks]
+        words = [stem(t.low) for k, t in enumerate(toks) if (not taken[k] or weak_tok[k]) and t.text[0].isalnum()
                  and t.low not in STOP]
         return Linking(q, ents, classes, values, words)
+
+    def _schema_words(self) -> set[str]:
+        """Single words of predicate names (the vocabulary questions use to ask for facts)."""
+        if not hasattr(self, "_schema_word_set"):
+            ws = set()
+            for names in self.p.pred_names.values():
+                for n in names:
+                    ws.update(w for w in norm(n).split() if len(w) >= 2 and w not in STOP)
+            self._schema_word_set = ws
+        return self._schema_word_set
 
     def _schema_spans(self, toks: list[Token]):
         """Multi-word spans that are predicate names in the lexicon."""
@@ -325,6 +356,25 @@ def expanded_words(link: Linking) -> tuple[set[str], str]:
         words.update(derivations(w))
     phrase = " ".join(t.low for t in tokens(link.question))
     return words, phrase
+
+
+def word_sources(link: Linking) -> dict[str, frozenset[str]]:
+    """For every word of ``expanded_words``: the question words it comes from (itself, or the cue
+    word / word it is derived from), so that one question word ("where" -> location, place) is
+    not counted as evidence for several relation hops."""
+    src: dict[str, set[str]] = {w: {w} for w in link.words}
+    for w in list(link.words):
+        for cue in CUES.get(w, []):
+            for x in cue.split():
+                src.setdefault(stem(x), set()).add(w)
+    for t in tokens(link.question):
+        for cue in CUES.get(t.low, []):
+            for x in cue.split():
+                src.setdefault(stem(x), set()).add(t.low)
+    for w in list(link.words):
+        for x in derivations(w):
+            src.setdefault(x, set()).add(w)
+    return {w: frozenset(s) for w, s in src.items()}
 
 
 def rank_predicates(link: Linking, profile: KGProfile, classes: set[str] | None, direction: str = "out",

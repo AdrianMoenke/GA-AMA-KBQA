@@ -11,7 +11,10 @@ the Italy provinces that are a part of Tyrol?")::
     3 FilterClass([2], cls="province of Italy")
     4 SelectExtreme([3], attr="population", order="max")
 
-The 16 operators fold KoPL's 27 functions; none of them knows anything about a
+The first 16 operators fold KoPL's 27 functions (KQA Pro); four more cover
+question types of other benchmarks and data models (SciQA/ORKG and the like):
+ranking inside a path (``TopBy``), aggregates over values (``Aggregate``) and
+grouping (``GroupBy``, ``TopGroup``). None of them knows anything about a
 particular graph. Predicates, classes and entities are named by *surface
 names* (as in the profile's lexicon) or by full IRIs; the type checker
 (``typecheck.py``) resolves names against the class shapes, and the compiler
@@ -23,7 +26,7 @@ Output types
             filtered it, which qualifier operators attach to)
 ``names``   labels of entities          ``count``  one integer
 ``values``  attribute / qualifier values ``pred``  predicate names
-``bool``    yes / no
+``bool``    yes / no                   ``table``  rows of (group label, aggregate)
 
 JSON form (what LLMs emit and tools exchange)::
 
@@ -41,13 +44,15 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 # --------------------------------------------------------------------------- vocabulary
-SET, NAMES, COUNT, VALUES, PRED, BOOL = "set", "names", "count", "values", "pred", "bool"
-OUTPUT_TYPES = (SET, NAMES, COUNT, VALUES, PRED, BOOL)
+SET, NAMES, COUNT, VALUES, PRED, BOOL, TABLE = "set", "names", "count", "values", "pred", "bool", "table"
+OUTPUT_TYPES = (SET, NAMES, COUNT, VALUES, PRED, BOOL, TABLE)
 
-CMP_OPS = ("=", "!=", "<", ">", "<=", ">=")
+CMP_OPS = ("=", "!=", "<", ">", "<=", ">=", "contains")
 VTYPES = ("auto", "string", "number", "year", "date")
 DIRS = ("out", "in")          # out: subject -> object ("forward"); in: object -> subject
 ORDERS = ("max", "min")
+AGGS = ("count", "sum", "avg", "max", "min")
+MAX_K = 100
 
 
 @dataclass(frozen=True)
@@ -57,6 +62,7 @@ class Arg:
     name: str
     kind: str                  # "text" | "entity" | "class" | "relation" | "attribute"
     #                          # | "qualifier" | "predicate" | "cmp" | "vtype" | "dir" | "order"
+    #                          # | "agg" | "int"
     required: bool = True
     doc: str = ""
 
@@ -79,7 +85,10 @@ class OpSpec:
         return input_types == self.inputs or input_types in self.alt_inputs
 
 
-_CMP = Arg("cmp", "cmp", doc="comparison operator, one of " + ", ".join(CMP_OPS))
+_CMP = Arg("cmp", "cmp", doc="comparison operator, one of " + ", ".join(CMP_OPS)
+          + " (contains: case-insensitive substring of a text value)")
+_K = Arg("k", "int", required=False, doc="how many to keep (default 1)")
+_AGG = Arg("agg", "agg", doc="aggregate, one of " + ", ".join(AGGS))
 _VT = Arg("vtype", "vtype", required=False,
           doc="how to read `value`: string, number (optionally with a unit, e.g. '1.5 km'), "
               "year, date (YYYY-MM-DD) or auto (decide from the value and the stored datatypes)")
@@ -129,6 +138,27 @@ OPERATORS: dict[str, OpSpec] = {s.name: s for s in [
                   "(min) value of `attr`."),
     OpSpec("Verify", (VALUES,), (_CMP, Arg("value", "text"), _VT),
            BOOL, "yes if one of the input values compares to `value` with `cmp`, else no."),
+    # ---- beyond KoPL: ranking inside a path, aggregates, grouping
+    OpSpec("TopBy", (SET,), (Arg("attr", "attribute"), Arg("order", "order", doc="max or min"), _K),
+           SET, "The k entities of the set with the largest (max) or smallest (min) value of `attr`, "
+                "as a set that later steps can continue from (e.g. Relate to what they belong to)."),
+    OpSpec("Aggregate", (VALUES,), (_AGG,),
+           VALUES, "One value aggregated over the input values: count (distinct values), sum, avg, max or min."),
+    OpSpec("GroupBy", (SET,), (Arg("pred", "predicate", doc="relation or attribute whose object is the group key"),
+                               Arg("dir", "dir", doc="direction of `pred` seen from the input entities"),
+                               _AGG,
+                               Arg("attr", "attribute", required=False,
+                                   doc="attribute aggregated per group (not needed for count)")),
+           TABLE, "Group the entities by what `pred` links them to; per group the label of the group and "
+                  "`agg` over the group (count: number of entities; else `agg` of their `attr`)."),
+    OpSpec("TopGroup", (SET,), (Arg("pred", "predicate", doc="relation or attribute whose object is the group key"),
+                                Arg("dir", "dir", doc="direction of `pred` seen from the input entities"),
+                                _AGG,
+                                Arg("attr", "attribute", required=False,
+                                    doc="attribute aggregated per group (not needed for count)"),
+                                Arg("order", "order", doc="max or min"), _K),
+           NAMES, "Like GroupBy, but only the label(s) of the k groups with the largest (max) or smallest (min) "
+                  "aggregate, e.g. the most common value of `pred`."),
 ]}
 
 ARG_KINDS_NAMING = ("entity", "class", "relation", "attribute", "qualifier", "predicate")
@@ -165,7 +195,8 @@ class Program:
 
     # ---- construction helpers (return the new step's index)
     def add(self, op: str, inputs: Iterable[int] = (), **args) -> int:
-        self.steps.append(Step(op, {k: v for k, v in args.items() if v is not None}, list(inputs)))
+        self.steps.append(Step(op, {k: (str(v) if isinstance(v, int) and not isinstance(v, bool) else v)
+                                    for k, v in args.items() if v is not None}, list(inputs)))
         return len(self.steps) - 1
 
     def find(self, name: str, iri: str | None = None) -> int:
@@ -237,11 +268,17 @@ class Program:
                     raise IRError(f"step {i} ({s.op}): {a.name}={v!r} is not one of {list(DIRS)}")
                 if a.kind == "order" and v not in ORDERS:
                     raise IRError(f"step {i} ({s.op}): {a.name}={v!r} is not one of {list(ORDERS)}")
+                if a.kind == "agg" and v not in AGGS:
+                    raise IRError(f"step {i} ({s.op}): {a.name}={v!r} is not one of {list(AGGS)}")
+                if a.kind == "int" and not (v.isdigit() and 1 <= int(v) <= MAX_K):
+                    raise IRError(f"step {i} ({s.op}): {a.name}={v!r} must be a whole number from 1 to {MAX_K}")
             unknown = set(s.args) - {a.name for a in spec.args}
             if unknown:
                 raise IRError(f"step {i} ({s.op}): unknown argument(s) {sorted(unknown)}")
             if s.op == "QueryAttr" and s.args.get("qual") and not s.args.get("qvalue"):
                 raise IRError(f"step {i} (QueryAttr): `qual` needs `qvalue`")
+            if s.op in ("GroupBy", "TopGroup") and s.args.get("agg") != "count" and not s.args.get("attr"):
+                raise IRError(f"step {i} ({s.op}): agg={s.args.get('agg')!r} needs `attr` (the attribute to aggregate)")
         dangling = [i for i in range(len(self.steps) - 1) if i not in used]
         if dangling:
             raise IRError(f"steps {dangling} are not used by any later step; the last step must be the answer")
@@ -316,6 +353,10 @@ def json_schema(enums: dict[str, list[str]] | None = None, max_steps: int = 12,
                 sch = {"type": "string", "enum": list(DIRS)}
             elif a.kind == "order":
                 sch = {"type": "string", "enum": list(ORDERS)}
+            elif a.kind == "agg":
+                sch = {"type": "string", "enum": list(AGGS)}
+            elif a.kind == "int":
+                sch = {"type": "integer", "minimum": 1, "maximum": MAX_K}
             elif a.kind in enums:
                 sch = {"type": "string", "enum": enums[a.kind]}
             elif a.kind == "predicate" and ("attribute" in enums or "relation" in enums):

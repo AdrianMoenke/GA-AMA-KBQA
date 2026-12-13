@@ -41,6 +41,9 @@ STRING_DATATYPES = {XSD + "string", RDF + "langString", XSD + "normalizedString"
 
 # a string-valued predicate counts as numeric/temporal if this share of sampled values parses
 LEXICAL_SHARE = 0.9
+# ... or, for numbers, if most values are plain numbers and nearly all *start* with one
+# ("85.3", "9.9%", "12M", "~3", "0,5 for L1"): the compiler then casts the leading number
+LEAD_SHARE, LEAD_MIN_PLAIN = 0.85, 0.5
 
 ROLE_RELATION, ROLE_ATTRIBUTE, ROLE_QUALIFIER = "Relation", "Attribute", "Qualifier"
 ROLE_TYPE, ROLE_LABEL, ROLE_HIERARCHY, ROLE_ALIAS = "Type", "Label", "Hierarchy", "Alias"
@@ -318,7 +321,26 @@ class KGProfile:
             for t in ("number", "year", "date"):
                 if lex.get(t, 0) >= LEXICAL_SHARE:
                     out[t] += out["string"] * lex[t]
+            if self._lead_numeric(lex):
+                out["number"] += out["string"] * lex["lead"]
         return dict(out)
+
+    @staticmethod
+    def _lead_numeric(lex: dict) -> bool:
+        return (lex.get("number", 0) < LEXICAL_SHARE and lex.get("lead", 0) >= LEAD_SHARE
+                and lex.get("number", 0) >= LEAD_MIN_PLAIN)
+
+    def number_format(self, pred: str) -> str | None:
+        """How numbers of ``pred`` are stored: ``typed`` (numeric datatypes only), ``plain``
+        (strings, or a mix, that are plain numbers), ``lead`` (strings that start with a number,
+        possibly followed by a unit or note), None (not numeric)."""
+        if not self.is_numeric(pred):
+            return None
+        kinds = self.kinds.get(pred, {})
+        if kinds and all(kind_type(k) == "number" for k in kinds):
+            return "typed"
+        lex = self.lexical.get(pred) or {}
+        return "lead" if self._lead_numeric(lex) else "plain"
 
     def comparable_as(self, pred: str) -> set[str]:
         """vtypes a FilterAttr/Verify on ``pred`` may use ("string" always for '=' / '!=')."""

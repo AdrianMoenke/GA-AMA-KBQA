@@ -78,6 +78,12 @@ class TypeChecker:
         names = sorted(self.p.name_of_class(c) for c in list(classes)[:4])
         return ", ".join(names) + (" ..." if len(classes) > 4 else "")
 
+    def _numeric_attrs(self, cls) -> list[str]:
+        if not cls:
+            return []
+        return self._top({x: c for x, c in self.p.preds_of(cls, "out", ("Attribute",)).items()
+                          if self.p.is_numeric(x) or self.p.is_temporal(x)})
+
     def _candidates(self, name: str, kind: str) -> list[str]:
         """Predicates matching ``name`` with a role fitting ``kind``, preferred roles first."""
         out: list[str] = []
@@ -254,6 +260,32 @@ class TypeChecker:
                                         f"temporal, so there is no largest/smallest value.",
                                         suggestions=self._top({x: c for x, c in p.preds_of(cl, "out", ("Attribute",)).items()
                                                                if p.is_numeric(x) or p.is_temporal(x)}) if cl else []))
+            elif s.op == "TopBy":
+                pred = pick(a["attr"], "attribute", cin, "out", i, "attr")
+                if pred and not (p.is_numeric(pred) or p.is_temporal(pred)):
+                    issues.append(Issue(i, "bad_cmp", f"TopBy: {p.name_of_pred(pred)!r} is not numeric or temporal, "
+                                        "so there is no largest/smallest value.",
+                                        suggestions=self._numeric_attrs(cin)))
+                classes[i], facts[i] = cin, pred
+            elif s.op == "Aggregate":
+                src, agg = prog.steps[ins[0]], a.get("agg")
+                pred = facts[ins[0]]
+                if src.op == "QueryQualifier":
+                    pred = res.steps[ins[0]].args.get("qual")
+                if agg in ("sum", "avg", "max", "min") and pred in p.roles and not (
+                        p.is_numeric(pred) or (agg in ("max", "min") and p.is_temporal(pred))):
+                    issues.append(Issue(i, "bad_agg", f"Aggregate: {agg} needs numbers, but "
+                                        f"{p.name_of_pred(pred)!r} holds {sorted(p.value_types(pred))} values."))
+            elif s.op in ("GroupBy", "TopGroup"):
+                d = a.get("dir", "out")
+                gp = pick(a["pred"], "predicate" if d == "out" else "relation", cin, d, i, "pred")
+                if a.get("agg") != "count" and a.get("attr"):
+                    attr = pick(a["attr"], "attribute", cin, "out", i, "attr")
+                    if attr and not (p.is_numeric(attr) or (a.get("agg") in ("max", "min") and p.is_temporal(attr))):
+                        issues.append(Issue(i, "bad_agg", f"{s.op}: {a.get('agg')} needs numbers, but "
+                                            f"{p.name_of_pred(attr)!r} holds {sorted(p.value_types(attr))} values.",
+                                            suggestions=self._numeric_attrs(cin)))
+                facts[i] = gp
             elif s.op == "Verify":
                 src = prog.steps[ins[0]]
                 if src.op not in ("QueryAttr", "QueryQualifier"):

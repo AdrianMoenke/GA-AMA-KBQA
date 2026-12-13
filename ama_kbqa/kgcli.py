@@ -312,8 +312,10 @@ def cmd_judge(a) -> int:
 
 def cmd_frontend(args: list[str]) -> int:
     import subprocess
+    from ama_kbqa.frontend.theme import streamlit_flags
     app = Path(__file__).resolve().parent / "frontend" / "app.py"
-    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), *args])
+    # KIT theme as command-line config (the container mounts /app/.streamlit as a cache)
+    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), *streamlit_flags(args), *args])
 
 
 def cmd_compile_eval(a) -> int:
