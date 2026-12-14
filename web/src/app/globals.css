@@ -1,22 +1,47 @@
 @import "tailwindcss";
 
+/* KIT colour accents (KIT green as primary, KIT blue as secondary). */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f6f8f8;
+  --foreground: #1b2422;
+  --surface: #ffffff;
+  --line: #e3e8e7;
+  --muted: #6b7a77;
+  --kit-green: #009682;
+  --kit-green-strong: #007a6a;
+  --kit-green-soft: #e6f4f2;
+  --kit-blue: #4664aa;
+  --kit-blue-soft: #ecf0f8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0f1514;
+    --foreground: #e7eeec;
+    --surface: #161e1d;
+    --line: #26312f;
+    --muted: #8d9c99;
+    --kit-green: #19b39c;
+    --kit-green-strong: #3cc7b2;
+    --kit-green-soft: #12302b;
+    --kit-blue: #7d97d6;
+    --kit-blue-soft: #1c2438;
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-muted: var(--muted);
+  --color-kit-green: var(--kit-green);
+  --color-kit-green-strong: var(--kit-green-strong);
+  --color-kit-green-soft: var(--kit-green-soft);
+  --color-kit-blue: var(--kit-blue);
+  --color-kit-blue-soft: var(--kit-blue-soft);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
@@ -25,7 +50,16 @@ body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
+::selection {
+  background: var(--kit-green-soft);
+}
+
 @keyframes fadein {
-  from { opacity: 0; transform: translateY(2px); }
+  from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: none; }
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--kit-green) 45%, transparent); }
+  100% { box-shadow: 0 0 0 7px transparent; }
 }

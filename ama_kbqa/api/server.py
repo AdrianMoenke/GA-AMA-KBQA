@@ -111,7 +111,8 @@ class KGRunner:
             self._say("status", text="Linking entities, building candidates", level="D0")
             t = time.time()
             p = plan_orig(question)
-            ents = ", ".join(m.text for m in p.linking.entities[:3]) or "none"
+            self._plan = p
+            ents =", ".join(m.text for m in p.linking.entities[:3]) or "none"
             self._say("step", level="D0", label="Entities linked", detail=ents, ok=bool(p.linking.entities),
                       secs=None)
             best = p.best
@@ -186,10 +187,12 @@ class KGRunner:
     def _ask(self, question: str, emit: Emit) -> dict[str, Any]:
         from ama_kbqa.compiler.verbalize import verbalize
         self.emit = emit
+        self._plan = None
         try:
             res = self.cascade.ask(question)
         finally:
             self.emit = None
+        candidates = self._candidates(res.program)
         level = "D0" if not self.use_llm and res.level == "D0-fallback" else res.level
         quota = next((t for t in res.trace if "429" in t and "quota" in t.lower()), None)
         return {
@@ -201,7 +204,30 @@ class KGRunner:
             "secs": round(res.secs, 1),
             "quota_hit": bool(quota),
             "trace": res.trace,
+            "candidates": candidates,
         }
+
+    def _candidates(self, chosen, top: int = 8) -> list[dict[str, Any]]:
+        """D0's executed candidates (distinct reading + answer), the chosen one marked."""
+        p = getattr(self, "_plan", None)
+        if p is None:
+            return []
+        chosen_key = chosen.dumps() if chosen is not None else None
+        out, seen = [], set()
+        for c in p.candidates:
+            if c.answer is None or not c.answer.ok:
+                continue
+            reading = c.text(self.P)
+            key = (reading, tuple(c.answer.values[:5]))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"reading": reading, "answer": [str(v) for v in c.answer.values[:5]],
+                        "n": len(c.answer.values), "score": round(c.final, 2),
+                        "chosen": chosen_key is not None and c.program.dumps() == chosen_key})
+            if len(out) >= top:
+                break
+        return out
 
     def ask(self, question: str, emit: Emit):
         return self.pool.submit(self._ask, question, emit)
